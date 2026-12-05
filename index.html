@@ -1,0 +1,1538 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhoenixXI Automaton Spell Explorer</title>
+<style>
+  :root { color-scheme: dark; font: 15px/1.5 system-ui, sans-serif; background: #101723; color: #e9f0fa;
+    --canvas: #121b29; --grid: #344358; --panel: #1b2533; --button: #263449; --border: #475b73;
+    --node: #1d293a; --active-node: #23455e; --route: #81d4ff; --inactive: #526781; --radius: 6px;
+    --pattern: radial-gradient(var(--grid) 1px, transparent 1px); --rail-width: 154px; }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; overflow: hidden; }
+  main { min-height: 100dvh; }
+  h1, h2, h3, p { margin: 0; } h1 { font-size: clamp(24px, 4vw, 38px); line-height: 1.15; } h2 { font-size: 19px; } h3 { font-size: 15px; }
+  p, summary, table, .fields { margin-top: 8px; }
+  .muted, small { color: #b4c3d6; }
+  .panel { background: var(--panel); border: 1px solid var(--border); border-radius: 9px; padding: 12px; min-width: 0; }
+  .setup-dock { position: fixed; z-index: 3; inset: 8px auto auto calc((100% - var(--rail-width) - 8px) / 2); transform: translateX(-50%); width: min(640px, calc(100% - var(--rail-width) - 24px)); padding: 6px 8px; max-height: 52dvh; overflow: auto; overscroll-behavior: contain; box-shadow: 0 8px 26px #05091380; }
+  #show-setup { position: fixed; z-index: 3; top: 8px; left: 8px; }
+  #toggle-setup { justify-self: end; padding: 2px 6px; font-size: 12px; }
+  .setup-options { display: grid; grid-template-columns: auto auto 1fr; column-gap: 8px; align-items: start; }
+  .setup-options > details[open] { grid-column: 1 / -1; min-width: 0; }
+  .attachment-panel { position: fixed; z-index: 3; top: 50%; right: 8px; transform: translateY(-50%); width: var(--rail-width); max-height: calc(100dvh - 16px); overflow: auto; overscroll-behavior: contain; padding: 6px; }
+  .attachment-panel h2 { font-size: 13px; }
+  .attachment-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; margin-top: 4px; }
+  .attachment-icon { display: flex; align-items: center; gap: 5px; padding: 2px 4px; min-width: 0; text-align: left; }
+  .attachment-icon img { display: block; width: 26px; height: 26px; pointer-events: none; image-rendering: pixelated; opacity: .8; }
+  .attachment-icon:disabled { opacity: .65; cursor: default; }
+  .attachment-icon[aria-pressed=true] { border-color: #9dccec; background: #315572; }
+  .attachment-icon[data-cued=true] { border-color: #cdb3fa; outline: 1px solid #cdb3fa; }
+  .attachment-icon[data-attachment-impact] { border-color: #cdb3fa; }
+  .attachment-icon[aria-pressed=true] img, .attachment-icon[data-cued=true] img,
+  .attachment-icon:hover img, .attachment-icon:focus-visible img { opacity: 1; }
+  .icon-label { font-size: 12px; line-height: 1.15; text-align: center; color: #d7e4f2; overflow-wrap: anywhere; pointer-events: none; }
+  .attachment-icon .icon-label { text-align: left; }
+  .dock-title { display: flex; align-items: center; gap: 8px; }
+  .level-input { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+  .level-input input { width: 48px; padding: 2px 3px; }
+  .skill-controls { display: grid; flex: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+  .skill-control { min-width: 0; padding: 3px 4px 1px; background: var(--node); border-radius: 4px; }
+  .skill-control header { display: flex; flex-wrap: wrap; align-items: center; gap: 1px 4px; }
+  .skill-control label, .skill-cap { color: #b4c3d6; font-size: 11px; }
+  .skill-number { appearance: textfield; width: 3.2em; padding: 0 2px; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .skill-number::-webkit-inner-spin-button, .skill-number::-webkit-outer-spin-button { appearance: none; margin: 0; }
+  .skill-cap { padding: 0; border: 0; background: transparent; text-decoration: underline dotted; text-underline-offset: 3px; white-space: nowrap; }
+  .setup-options > details > summary { width: max-content; margin: 4px 0 0; font-size: 13px; }
+  .settings-body { padding: 8px 3px 4px; max-height: min(50dvh, 515px); overflow: auto; overscroll-behavior: contain; }
+  .controls, .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 10px 12px; }
+  .setup-choice { display: grid; grid-template-columns: 3.2em minmax(0, 1fr); align-items: center; gap: 4px; margin-top: 5px; }
+  .setup-choice > span { color: #b4c3d6; font-size: 12px; }
+  .choice-picker, .maneuver-grid { display: grid; gap: 4px; }
+  .choice-picker { overflow-x: auto; }
+  .head-picker { grid-template-columns: repeat(6, minmax(max-content, 1fr)); }
+  .frame-picker { grid-template-columns: repeat(4, minmax(max-content, 1fr)); }
+  .choice-picker button { padding: 3px 4px; font-size: 13px; }
+  .choice-picker [aria-pressed=true] { border-color: var(--route); background: var(--active-node); }
+  .maneuver-grid { margin-top: 5px; }
+  .maneuver-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  .maneuver-control { display: flex; align-items: center; justify-content: center; position: relative; padding: 2px; border-color: var(--border); background: var(--node); min-height: 32px; touch-action: manipulation; }
+  .maneuver-control[data-active=true] { background: color-mix(in srgb, var(--maneuver-color) 20%, #212d3e); border-color: var(--maneuver-color); box-shadow: inset 0 -2px var(--maneuver-color); }
+  .maneuver-control img { display: block; width: 24px; height: 24px; image-rendering: pixelated; pointer-events: none; }
+  .maneuver-count { position: absolute; top: 1px; right: 2px; min-width: 1.2em; padding-inline: 1px; border-radius: 3px; background: var(--node); color: var(--maneuver-color); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  label { display: grid; gap: 4px; font-size: 13px; color: #c3d1e1; }
+  input, select, button { color: inherit; background: var(--button); border: 1px solid var(--border); border-radius: 5px; font: inherit; padding: 6px 8px; min-width: 0; }
+  button, summary, select { cursor: pointer; }
+  input[type=checkbox] { width: 18px; height: 18px; margin: 0; }
+  .check { display: flex; align-items: center; gap: 7px; }
+  .modes { margin-top: 12px; display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+  .modes label { flex: 1 1 220px; }
+  .tree-surface { position: fixed; inset: 0; overflow: hidden; background-color: var(--canvas); background-image: var(--pattern); background-size: 18px 18px; }
+  #branches { display: block; width: 100%; height: 100%; touch-action: none; user-select: none; cursor: grab; }
+  #branches.dragging { cursor: grabbing; }
+  #branches text { pointer-events: none; font-family: system-ui, sans-serif; fill: #f0f5fc; }
+  #branches .tree-title { font-weight: 650; font-size: 14px; }
+  #branches .tree-text { font-size: 12px; fill: #b7c9de; }
+  #branches .tree-edge-label { font-size: 11px; fill: #b7c9de; paint-order: stroke; stroke: var(--canvas); stroke-width: 5px; stroke-linejoin: round; }
+  #branches rect { rx: var(--radius); }
+  #branches .tree-button { cursor: pointer; }
+  #branches .tree-button:focus-visible { outline: none; }
+  #branches .tree-button:focus-visible > rect { stroke: #fff !important; stroke-width: 3px; }
+  #branch-detail { background: #1b2533; border: 1px solid #354459; border-radius: 7px; max-width: 64ch; margin: 0 auto 6px; padding: 5px 9px; font-size: 13px; text-align: center; }
+  .explorer-tooltip { position: fixed; z-index: 4; width: min(340px, calc(100vw - 20px)); max-height: calc(100vh - 20px); overflow: hidden; padding: 10px 12px; border: 1px solid #526882; border-radius: 8px; background: #1b293b; color: #eef5ff; font-size: 13px; box-shadow: 0 8px 26px #050913aa; pointer-events: none; white-space: pre-line; }
+  #branches [data-attachment-impact] > rect { stroke: #cdb3fa !important; stroke-width: 2px; stroke-opacity: 1; }
+  .reference-body > details, .reference-body > section { margin-block: 8px; }
+  #branches .tree-button[aria-pressed=true] > rect { stroke-width: 2px; }
+  .tree-note { padding: 6px 9px; border: 1px solid #465a72; border-radius: 6px; background: #1d293a; color: #d7e4f2; font: 12px/1.35 system-ui, sans-serif; }
+  .spell-choice-muted { color: #b7c9de; }
+  .spell-choice-main { font-weight: 650; }
+  .scroll { overflow-x: auto; } table { width: 100%; border-collapse: collapse; text-align: left; }
+  td, th { padding: 7px 8px; border-bottom: 1px solid #354459; vertical-align: top; }
+  th { color: #c4d2e3; font-size: 13px; } td { font-size: 14px; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .good { color: #9ce5bc; } .held { color: #f0c998; } .promoted { color: #91d6f1; }
+  details > summary { color: #cce4fb; } code { overflow-wrap: anywhere; }
+  #liveSummary { margin-bottom: 8px; }
+  .matrix button { padding: 1px 6px; background: transparent; border-color: #506781; min-width: 36px; }
+  .matrix button[aria-pressed=true] { border-color: #91d6f1; background: #314d67; }
+  .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  @media (max-width: 700px) {
+    :root { --rail-width: 52px; }
+    .attachment-panel h2, .attachment-icon .icon-label { display: none; }
+    .attachment-icon { justify-content: center; padding-inline: 1px; }
+  }
+  @media (max-width: 480px) {
+    .dock-title { flex-wrap: wrap; gap: 4px; }
+    .skill-controls { flex-basis: 100%; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <section class="panel setup-dock" id="setup-dock" aria-labelledby="setup-title">
+    <div class="dock-title" id="dock-title">
+      <h1 id="setup-title" class="sr">Automaton Explorer</h1>
+      <label class="level-input">PUP level <input id="pupLevel" type="number" min="1" max="75" value="75" inputmode="numeric"></label>
+      <div class="skill-controls" role="group" aria-label="Automaton skills">
+        <div class="skill-control">
+          <header><label for="skill">Magic</label>
+            <input id="skill" class="skill-number" type="number" min="0" max="998" aria-label="Magic skill value">
+            <button type="button" class="skill-cap" id="skill-cap" title="Reset Magic to its level cap"></button>
+          </header>
+        </div>
+        <div class="skill-control">
+          <header><label for="meleeSkill">Melee</label>
+            <input id="meleeSkill" class="skill-number" type="number" min="0" max="998" aria-label="Melee skill value">
+            <button type="button" class="skill-cap" id="meleeSkill-cap" title="Reset Melee to its level cap"></button>
+          </header>
+        </div>
+        <div class="skill-control">
+          <header><label for="rangedSkill">Ranged</label>
+            <input id="rangedSkill" class="skill-number" type="number" min="0" max="998" aria-label="Ranged skill value">
+            <button type="button" class="skill-cap" id="rangedSkill-cap" title="Reset Ranged to its level cap"></button>
+          </header>
+        </div>
+      </div>
+    </div>
+    <div class="setup-choice">
+      <span id="head-label">Head</span>
+      <div id="headPicker" class="choice-picker head-picker" role="group" aria-labelledby="head-label"></div>
+    </div>
+    <div class="setup-choice">
+      <span id="frame-label">Frame</span>
+      <div id="framePicker" class="choice-picker frame-picker" role="group" aria-labelledby="frame-label"></div>
+    </div>
+    <div id="maneuverControls" class="maneuver-grid" role="group" aria-label="Maneuver counts"></div>
+    <div class="setup-options">
+    <details id="settings">
+      <summary>Skills and combat settings</summary>
+      <div class="settings-body">
+      <div class="fields">
+        <label>Maneuver preset <select id="combo"></select></label>
+        <label>Automaton TP <input id="petTP" type="number" min="0" max="3000" value="1170"></label>
+      </div>
+      <div id="magicSettings">
+      <div class="fields">
+        <label>Automaton HP % <input id="petHP" type="number" min="0" max="100" value="92"></label>
+        <label>Automaton MP % <input id="petMP" type="number" min="0" max="100" value="64"></label>
+        <label>Automaton MP points <input id="mpPoints" type="number" min="0" value="175"></label>
+        <label>Owner HP % <input id="ownerHP" type="number" min="0" max="100" placeholder="Unknown"></label>
+        <label>Enemy HP % <input id="enemyPercent" type="number" min="0" max="100" value="100"></label>
+        <label>Enemy HP points <input id="enemyHP" type="number" min="0" value="1200"></label>
+        <label>Selected cure target's missing HP <input id="missing" type="number" min="0" placeholder="Unknown"></label>
+        <label>Manual cure threshold (Gauge off) <input id="healOverride" type="number" min="0" value="0"></label>
+        <label id="cleanseField">First qualifying cleanse target’s status <select id="cleanse"></select></label>
+        <label>Enemy effects already active <input id="enemyEffects" placeholder="Slow, Paralyze, INT Down"></label>
+        <label>Enemy immunities <input id="enemyImmunities" placeholder="Slow, Paralyze, Silence, Blind, Poison"></label>
+        <label>Unavailable spell IDs <input id="unavailableSpells" placeholder="144, 154"></label>
+        <label>Branches on cooldown <input id="unavailableBranches" placeholder="Global, Elemental, Cure, Enfeeble, Cleanse"></label>
+        <label>MP cost reduction % <input id="mpReduction" type="number" min="0" max="100" value="0"></label>
+        <label>Enemy weakest to <select id="scanner-weakness" title="Selecting an element gives it the lowest rank and puts the other elements at equal ranks."></select></label>
+      </div>
+      <div class="modes">
+        <label class="check"><input id="enemyMP" type="checkbox" checked> Enemy has MP</label>
+        <label class="check"><input id="undead" type="checkbox"> Enemy is undead</label>
+        <label class="check"><input id="dia" type="checkbox"> Enemy has Dia</label>
+        <label class="check"><input id="bio" type="checkbox"> Enemy has Bio</label>
+        <label class="check"><input id="intBoost" type="checkbox"> Automaton has INT Boost</label>
+      </div>
+      <div id="resistFields" class="fields" hidden></div>
+      <p class="muted">Enter known effects and immunities separated by commas. Unavailable spell IDs can model individual recasts or target checks. Enter the current MP cost reduction from equipment or effects. For a cleanse, use the first qualifying status in owner → automaton → party order. Party cleansing requires Water.</p>
+      </div>
+      </div>
+    </details>
+      <details id="reference">
+      <summary>Reference</summary>
+      <div class="reference-body">
+    <p class="muted">Scroll over the canvas to zoom. Drag to pan. With the canvas focused, use + and − to zoom or 0 to fit the whole tree.</p>
+    <p class="muted">Left-click a maneuver to add it. Right-click or Shift-click to remove it. A fourth replaces the oldest.</p>
+    <p class="muted"><strong>Choice %</strong> applies to the next action across the whole tree. Once the automaton starts casting, it ends that action check. If no spell starts, it tries the next branch. With Scanner active, <strong>100% if weakest</strong> marks an eligible spell in the highest available tier that would win if its element had the lowest resistance rank. Each label is a separate target scenario. The tree highlights the spell for the ranks you entered. A 0–100% range means target status determines which cleanse is tried.</p>
+    <p class="muted"><strong>Stormwaker finishing range:</strong> enemy HP must be ≤30% <strong>and</strong> ≤300 HP. Outside that range means either value exceeds its limit. Ice can promote the elemental branch against enemies outside finishing range.</p>
+    <p id="cooldowns" class="muted"></p>
+    <p id="healing" class="muted"></p>
+  <details class="panel">
+      <summary>Spell lookup table</summary>
+      <p id="liveSummary" role="status" class="muted"></p>
+      <div class="modes">
+        <label>Find a spell <input type="search" id="search" placeholder="e.g. Paralyze"></label>
+        <label class="check"><input id="showBlocked" type="checkbox" checked> Include spells blocked by combat conditions</label>
+      </div>
+      <div class="scroll"><table>
+        <caption class="sr">Spells for the selected setup</caption>
+        <thead><tr><th>Spell</th><th>Branch</th><th class="num">Skill</th><th class="num">Choice</th><th>Condition and priority</th></tr></thead>
+        <tbody id="pool"></tbody>
+      </table></div>
+  </details>
+  <section class="panel" aria-labelledby="matrix-title">
+    <h2 id="matrix-title">Preset comparison</h2>
+    <p class="muted">Counts use each preset’s skill and the same maneuvers and combat conditions.</p>
+    <div id="matrix" class="scroll matrix"></div>
+  </section>
+  <details class="panel" id="compare">
+    <summary>Compare all maneuver combinations for this preset</summary>
+    <p class="muted">Uses the same magic skill and combat inputs. The first branch shown can be skipped if none of its spells can cast.</p>
+    <div class="scroll"><table>
+      <caption class="sr">All 165 maneuver combinations for this pairing</caption>
+      <thead><tr><th>Maneuvers</th><th>First branch</th><th class="num">Eligible spells</th><th>Promoted families and enfeebles</th></tr></thead>
+      <tbody id="comparison"></tbody>
+    </table></div>
+  </details>
+  <details class="panel">
+    <summary>Spell catalogue for this preset and skill</summary>
+    <p class="muted">Uses the selected PUP level’s magic skill cap or your manual skill override.</p>
+    <div class="scroll"><table>
+      <caption class="sr">Automaton spells for the selected preset and skill</caption>
+      <thead><tr><th class="num">ID</th><th>Spell</th><th class="num">Skill</th><th>Heads</th><th>Controller</th></tr></thead>
+      <tbody id="catalog"></tbody>
+    </table></div>
+  </details>
+  <details class="panel">
+    <summary>How to read this explorer and where the rules come from</summary>
+    <p>This models the local Phoenix level-75 CI profile, with the WotG SQL listed in <code>modules/init.txt</code> and the pre-Abyssea cooldown overrides. Private deployment settings and the live server were not inspected.</p>
+    <p>Every ordered branch is an attempt. A later branch can run when an earlier one cannot cast. Actual casts also depend on cooldowns, range, action state, status effects, immunity, MP cost and target selection. Elemental tier cutoffs use raw MP and enemy HP; individual spell costs are shown as reference values from base SQL. The automaton tests eligible families within a tier before descending a tier.</p>
+    <p>Healing target selection also uses owner HP, enmity and distance. Missing HP limits the cure tier after a target has been selected. Cleanses depend on status-effect iteration, so their rows have no fixed spell order. The spell detail notes show which targets can be checked.</p>
+    <p><code>src/map/ai/controllers/automaton_controller.cpp</code> defines casting frames, head branches and per-branch priority. <code>scripts/globals/automaton.lua</code> defines Scanner's Ice-dependent modifier. <code>modules/era/lua/globals/pets/automaton.lua</code>, <code>modules/module_utils.lua</code>, and <code>tools/ci/phoenix/setup_tests.py</code> define the era cooldown profile and its activation. Spell records come from <code>sql/automaton_spells.sql</code>, <code>sql/spell_list.sql</code>, and <code>modules/era/sql/wotg/automaton.sql</code>. TP move rules come from <code>sql/mob_skill_lists.sql</code>, <code>sql/mob_skills.sql</code>, the era SQL and the maneuvers checked by each move. Skillchain attachments and target range can change the normal TP move order.</p>
+  </details>
+      </div>
+      </details>
+      <button type="button" id="toggle-setup" aria-controls="setup-dock" aria-expanded="true">Hide setup</button>
+    </div>
+    <p id="branch-detail" class="muted" aria-live="polite" hidden></p>
+  </section>
+  <button type="button" id="show-setup" aria-controls="setup-dock" aria-expanded="false" hidden>Show setup</button>
+  <aside id="attachment-panel" class="panel attachment-panel" aria-labelledby="attachment-title">
+    <h2 id="attachment-title">Spell attachments</h2>
+    <div id="attachment-controls" class="attachment-grid" role="group" aria-labelledby="attachment-title"></div>
+  </aside>
+  <section aria-label="Automaton decision canvas">
+    <div class="tree-surface" id="tree-surface">
+      <svg id="branches" tabindex="0" role="group" aria-label="Automaton spell decision tree. Arrow keys pan. Plus and minus zoom. Zero fits the tree."></svg>
+    </div>
+    <div id="spell-tooltip" class="explorer-tooltip" role="tooltip" hidden></div>
+    <div id="attachment-tooltip" class="explorer-tooltip" role="tooltip" hidden></div>
+  </section>
+</main>
+<script id="sql-data" type="application/json">[{"id":1,"name":"Cure","mp":8,"skill":12,"heads":31,"kind":"heal","family":null,"tier":null},{"id":2,"name":"Cure II","mp":24,"skill":45,"heads":31,"kind":"heal","family":null,"tier":null},{"id":3,"name":"Cure III","mp":46,"skill":81,"heads":31,"kind":"heal","family":null,"tier":null},{"id":4,"name":"Cure IV","mp":88,"skill":147,"heads":31,"kind":"heal","family":null,"tier":null},{"id":5,"name":"Cure V","mp":135,"skill":207,"heads":16,"kind":"heal","family":null,"tier":null},{"id":14,"name":"Poisona","mp":8,"skill":27,"heads":16,"kind":"status","family":null,"tier":null},{"id":15,"name":"Paralyna","mp":12,"skill":36,"heads":16,"kind":"status","family":null,"tier":null},{"id":16,"name":"Blindna","mp":16,"skill":45,"heads":16,"kind":"status","family":null,"tier":null},{"id":17,"name":"Silena","mp":24,"skill":60,"heads":16,"kind":"status","family":null,"tier":null},{"id":18,"name":"Stona","mp":40,"skill":120,"heads":16,"kind":"status","family":null,"tier":null},{"id":19,"name":"Viruna","mp":48,"skill":105,"heads":16,"kind":"status","family":null,"tier":null},{"id":20,"name":"Cursna","mp":30,"skill":90,"heads":16,"kind":"status","family":null,"tier":null},{"id":23,"name":"Dia","mp":7,"skill":0,"heads":61,"kind":"enfeeble","family":null,"tier":null},{"id":24,"name":"Dia II","mp":30,"skill":96,"heads":61,"kind":"enfeeble","family":null,"tier":null},{"id":56,"name":"Slow","mp":15,"skill":42,"heads":61,"kind":"enfeeble","family":null,"tier":null},{"id":58,"name":"Paralyze","mp":6,"skill":21,"heads":61,"kind":"enfeeble","family":null,"tier":null},{"id":59,"name":"Silence","mp":16,"skill":57,"heads":61,"kind":"enfeeble","family":null,"tier":null},{"id":144,"name":"Fire","mp":7,"skill":60,"heads":40,"kind":"elemental","family":0,"tier":1},{"id":145,"name":"Fire II","mp":26,"skill":153,"heads":40,"kind":"elemental","family":0,"tier":2},{"id":146,"name":"Fire III","mp":63,"skill":251,"heads":40,"kind":"elemental","family":0,"tier":3},{"id":147,"name":"Fire IV","mp":135,"skill":281,"heads":32,"kind":"elemental","family":0,"tier":4},{"id":149,"name":"Blizzard","mp":8,"skill":75,"heads":40,"kind":"elemental","family":1,"tier":1},{"id":150,"name":"Blizzard II","mp":31,"skill":178,"heads":40,"kind":"elemental","family":1,"tier":2},{"id":151,"name":"Blizzard III","mp":75,"skill":256,"heads":40,"kind":"elemental","family":1,"tier":3},{"id":152,"name":"Blizzard IV","mp":162,"skill":286,"heads":32,"kind":"elemental","family":1,"tier":4},{"id":154,"name":"Aero","mp":6,"skill":45,"heads":40,"kind":"elemental","family":2,"tier":1},{"id":155,"name":"Aero II","mp":22,"skill":138,"heads":40,"kind":"elemental","family":2,"tier":2},{"id":156,"name":"Aero III","mp":54,"skill":246,"heads":40,"kind":"elemental","family":2,"tier":3},{"id":157,"name":"Aero IV","mp":115,"skill":276,"heads":32,"kind":"elemental","family":2,"tier":4},{"id":159,"name":"Stone","mp":4,"skill":15,"heads":40,"kind":"elemental","family":3,"tier":1},{"id":160,"name":"Stone II","mp":16,"skill":108,"heads":40,"kind":"elemental","family":3,"tier":2},{"id":161,"name":"Stone III","mp":40,"skill":227,"heads":40,"kind":"elemental","family":3,"tier":3},{"id":162,"name":"Stone IV","mp":88,"skill":266,"heads":32,"kind":"elemental","family":3,"tier":4},{"id":164,"name":"Thunder","mp":9,"skill":90,"heads":40,"kind":"elemental","family":4,"tier":1},{"id":165,"name":"Thunder II","mp":37,"skill":203,"heads":40,"kind":"elemental","family":4,"tier":2},{"id":166,"name":"Thunder III","mp":91,"skill":261,"heads":40,"kind":"elemental","family":4,"tier":3},{"id":167,"name":"Thunder IV","mp":195,"skill":291,"heads":32,"kind":"elemental","family":4,"tier":4},{"id":169,"name":"Water","mp":5,"skill":30,"heads":40,"kind":"elemental","family":5,"tier":1},{"id":170,"name":"Water II","mp":19,"skill":123,"heads":40,"kind":"elemental","family":5,"tier":2},{"id":171,"name":"Water III","mp":46,"skill":236,"heads":40,"kind":"elemental","family":5,"tier":3},{"id":172,"name":"Water IV","mp":99,"skill":271,"heads":32,"kind":"elemental","family":5,"tier":4},{"id":220,"name":"Poison","mp":5,"skill":18,"heads":61,"kind":"enfeeble","family":null,"tier":null},{"id":230,"name":"Bio","mp":15,"skill":33,"heads":61,"kind":"enfeeble","family":null,"tier":null},{"id":231,"name":"Bio II","mp":36,"skill":111,"heads":61,"kind":"enfeeble","family":null,"tier":null},{"id":245,"name":"Drain","mp":21,"skill":45,"heads":32,"kind":"siphon","family":null,"tier":null},{"id":247,"name":"Aspir","mp":10,"skill":78,"heads":32,"kind":"siphon","family":null,"tier":null},{"id":254,"name":"Blind","mp":5,"skill":27,"heads":61,"kind":"enfeeble","family":null,"tier":null},{"id":270,"name":"Absorb-INT","mp":33,"skill":120,"heads":32,"kind":"enfeeble","family":null,"tier":null}]</script>
+<script id="maneuver-icon-data" type="application/json">["data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAEbElEQVR4nMVXLZPrSAzsrTIYONDQ0DAw8P30gwsXGhoOHCi2V92S7Eni5B07p5w4jmdaLbU+AvzPx9enHwvwW0sBX8c9XZ7fHw+Dmd6hCwC+3lfwTjdDj2sDvqZPBnDxvc6YSw3wglqLPp+B9W5A74ZmHa03cNVaK+ZSMOt3w0/vfsaq6RPzdZ5xX25YZm5F4GAUdJxpIJNd79isA1Yw1yoDbrVioQFmaHwGQOMesWb6xJzgtz93LOsi34u3fNyTLn16fN/oXiOMCVQnIHD+Tg+E649jes98xe22YrmtmBc6ELLaCNaLgDsI2GG9i201uKuBE/xYd+oC7wyoB/PVmd9WVLmfvmsCOpi3jt52/LPtsG5yNZ+81yILqtkhVYG/OaYH5gSfZ9yWBcsyYyZ4AUrvsNZ0ttblBQJYc0NGxdcT9nC7MF6EOxhQk7nAZywVqAim3Iqfe0PbyXjTprcSIpMoXeUSVrINcKadMD57oCjVFip2rpjlRhrQnAiZ7zu2rWHfm8d0xgmc4kx353Wc76rGiwaUX8o12mtAoxGGxlj/7NibKzzz+kHdg7vz0Dfee+P+VwOOlZ7f2pCx35s+FZJSmOZy7f7kanomK5+Xh9Og5/S7NsCCUcRegFtD7R330MpP5DuLyaH0yG965h7ZwKKUgDLwwqgXA/gbY8wIqPZ1Kt1jHpVAJWAPtto0PKB6H64eFX/APfaAawOadWw7i4phjcJCoJIpVoC7FSlfz8PwHeX1qsjIifHpBKIUD0ZMaSdfaiS9q8IRYhnSh4uk+lFPxnjHsyFMgQTblutiH3XDJy9MaTy7lyekeQzjzDSj2xFAZ057KJah6XCzFgLlyV1Vpi/9A0ysgkTwRmFnHIfTYjPXQmYBDuGlB0qwTwOy+x2bBMX0mtpxpWqZPvEcN1BZHnr46EofKqC2a9HvxS5SkbrI53k+iDGGm7FwTX7/TKmzermryVb5HfanPrLCpXsV98HYbN+ZemlMdIaDzuTVKt2TRzhJ4O7mP6F6uhcXzFNgmnQKM8VN/uZ0FL9xLxJ60ADCroMJK12mC9uqmPisl2uvmLvq3Wh2xBzjfD5gZo3hOPNgyhAs9qh+qp5MVg8eNk06f2PO7lhRS3UxF2DFjGoVW+/yXmroSEMbxyTl+ZlmevhQ8JmiV8ylFXAApQEFVqmXaNHjfk9N6yvc9HtnHddQ4hswjVJuBJwZjhy3w2gy+g7Dl+LgYl4jjNE39mCfp78ce+IbLd2CGWOWLB3GY84KSBFlnmel65FYXqoL2lFT3ECCM5zpsRH8MIA3drNfXfeuWp8DJeuE/MDuNsTce0DMBYp3FThLedb6ZJxGP4MPWfBkRMYoSqums2GsJsA+KN7veaYcoCnoN8wfNDAeLM1klZWQpTc1ezYStuXzL5eXbyXrCRi2v2Oex9fVTU3J0YIpPt86wB96/mNVcQP8Su/03AfwtwakEcluGLSfJprX/4jPU8EncB5v/5xyYdR76eJ6w/d/OP7r8S9wSjmT8l26iwAAAABJRU5ErkJggg==","data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAE1klEQVR4nMVXLXfjMBCcvhewUFBQUNDQMLCw8H7iwcKDhYaGgoKCC5f13qwk12mTHDy3quvY8uzMfgb4z8fL07sinyFEnsel/32ywfqvKVQVYoYogjB2GZcZFPBlwMvlGT7B03VFiGkYIH09MIIv52q1oG4fCKp4jRFZBHHcL6rYzXw1AJdnzOOSsSwrYso3BkwV7It0v9YGrcWlkhAcdA0BCw1wQPOtrZ/8uDxjTvAlL0gpnliLA6pLDZhYl5arNdi+I9YdqwhSjFgAB+8PH6fD6Msz5pkrRsRAL3KTDJmnU7WD0t9k2SqkVZc+hwA6jiowFqZ7JjDuGRC+MT+Dd8Y9gGgAr7VWtI93B10oudFEQIIgjP9ptht86HfPABnMc0bKKyJXjAgymJtA6cM2GJu6S6QWhLIjtOqGJo/4KY92uSf6yCTcMyAM5g6eFgRx4ZxlDzLzwGltMK4VOQYkZ2kII+Aodac7HW1uuGPMQH2gAJhqIWWEGCHSebjs7mrt4PsG2zeXPGrsjKfU7t8v4Ak29Xh0XG5i0FeP9yOy6WuC/3mHlQ2izYtLPEW3PQmyf5lwuffhOb+9atGIk5E8mo1PBjClFua3F6op9XiJ3KbeQwOsx+zxICEaAUKEXd+AEKHbO0otaIf8I7+piMCzgf5mKZ7xd2TPrJYPFTCFlQJFPeo3QZQxESMsrzCtzpIvFOZ/q77P3Seh7zkxPsBue8ADBVpD25lWzX3MQuJuSBn7+oYWI7D+ApYuv9UC+/gNsXIE3ndFp+vC6br9qITmOdZX2fp5KEBD1BSNbsDalZDRG/xPZz0DE6eYmWCuysmtP0uxNmDb/EmWUffhWB7tTLvt3eVv6y9Ymq/7MpJNh2lJMoybwtoxDODTXzvuBaFRgToYCYwrJN+c6HPeH12O8gszoDWEWjwV2W4J7vVvGMC9dbpgpsXRTT1KHfeCU7DxAa9cbL/rW39ue3fwycalaw3y8Rux7FihSOwXIxXZcid4+xYPdBdy6ulads+Iy1nKaajSypS9qVSt3TDeC8mVorEEz604OOV11mYOXEOAeswwU5qnpBtDD9GInjI/s0BOZ2arhoSd+a89hdxNZUOs9YY5gSfL4gZE4PraP/v4g6aKbbhaj5Ld91wOF4xF9r0Sam9CMblyB3M2osF8+pxPMvLJnNmieUHISyfE7jkUOjriaYq6zBxlEHnKjZd6KsbWb7rP3xFL+eHzmXb7YG7XVwf3YZYw6xWW0tHGnT1b69kAO4JEPJ95pVphRYCovd/XHanVfzKXvACJgTZKtA803RhrXOrddUpwmcWBDHhwgOQcV1uFMoBKHyhZeuID5g5+fYNkBm7s4LPut+rDqivASlsLlEaYvtwYwOCRUX45aETm+VDGXTTutzNzEZddcwYIzvGdMvsk06dkn5QHOM9n8LMLXqrZ5ywQWdAZQ3za6fOn3jDfps/XFaD0LMkOPiXu6xHz20qIWyM8YI987P7y9BmtlK24SvDmJCE5+GTeWfcq50H3gPk8Xr5/IMCnd0KW1xE+X4HKH+lFJicYJR9f3Y4J2OeA8XTTh8x/KHBWogGf/hVr+H8WKH+t9/o+/Xg95zodZD0j3N32BJzHwxtUYpx/HGxW3lTujdrniad/UX3+Bfh/H38ByledN6uLn4QAAAAASUVORK5CYII=","data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAEyklEQVR4nMVXr5fjPAycfS9A0NAwMDCw8ODB/pkHFx48WFhoaGgoKLb3RpbTNN30ex+67KZp88PSjEZjB/jH28fbq4IvSQKR/TnB/ud+M/+w/kUNYkCK+7n30waN7wZ8TG/jJ8F8SZDcQwoHS8mPL4EjuKnCqkHuiqzAkhKyCLJfNtxV+x7PTe+Q5yVjuczIc36gT+JHPk6wfowUrCm0GASGxOQhWFPCzATM0MgAgMZx+sOY3iFn8Mv6A/O8wImUHk7j83jkvxRDqoYFCYsnAQ/u7HDfM4ZjAgfky7pimVfkzGEAE/MaSoRknZ1uUyQWnBAbkFQewTlsBA/KnrbpDPm6/vDgKXX6G5GaBuL4qxX2WSFVe60pOiRIUiRPdEjjNfBzAjKQJ6RLRl5Z9xkpJ7+oomjWoNqgtQFGrg2pKHBvTvmc4LXmE5vmB/IQ8GkCEshHcI5miSXtDUPkDRXNERekqpgpLmMe4oIbVG80R3CWjFtP7CwBgbdanhPSzLZLXmPSzo3IGVxvBbiRcgMbwxEziQi40T2+x37mGy8a4K0kMXkjjT/WukE/78CtISm2vn5S947uF2M6of+bBHYPep+T+uZcmLVQP5MTp7YeqGYJhvM5+l1Cx/Y7ScA64riTGmDtlZZ2BWQW4NNQirmZbEqP/iYzl0QGWTYmG6Pu7ffA0vQUnn19b4CoD0IleGOz/+c+QKvifkBehM3QeOyJDKXvFb+36d0ccMJAM9if2uvsJtJV0Gbgz1XQyMDV0CwCFSD9ovE8RHjcuoz7eOM3/cqeErA4q+xr7aCjdXxXoAYDyiQ2gO48/tP9fgQJtGGM21j+/IGFKZ7w2YvMsdxew9idiQosnwZUQbkadAkG3AfMLXdMOmSihUBrJDCAfLdNAnxRt17LXkCQYdbckdUIVHiJbeczkntBKsBiApLC4BLoRwJj9tvaYr8wCAqmRNWyfeIaB7BFoFe2GzB/mgcfdPo41ZB/GdY7cLHkNuwi8ym3T7tj34vRRKDZCe9ndHPCR0v1GzsDLQGlckXUETkrtWuCwZfqrt1LtiUA1AS0TNfoXcKpYyTv+pVHdtNIZjA1NrKtSXC7dtqdygrkm2Epr8iHwLjSqVlgPyPgb6IZLcjjsytOg6AhFHUh9dFoGhzMH2nWl1jle+QayHl/WwFZQna1X4v1SpjRoQtEBHPowNuHNxTzmslikAbk34bl/h55ceR8JpZu5PsCWDZoVRjLEQvWTYS2Xyaxl4ebNUBLTLdqmE9qzuCFWgnkFLBbNudzDpqsfw1ij5PWZGYfDfi60ccBLCJYISgtEqXojOcM+Rvkt6i5/pQePO2C896yQ0+rHyxYfyWYhj2W0ACNhwsN7lTvECdXuGzM0edecyFyuFWD5jQLrHXR+YKoRfAawfU5+JYAXxCq2Zd/V8VKTUQy9AlvT85uB+SknrRjZasK19u+NLfoOUd7gvzQBXhOYtQorLUvgB/LaoIsEu0Wc0FvdING0OHlZ8jH9nE8QWvOoYU+Iw57erSRRrvR1bqFxiLEHgG76s6RnyYwknBf8Dca/n50itspx+br2mGGGS32/Kp2Hpzb6YU+ScX74BhvtBF/fDO97V11d/LtC/D7t+OegOtiG8/sP5/5P9tfsiJwY497h/YAAAAASUVORK5CYII=","data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAEsElEQVR4nMVXLZPrOBDsrTIYKCgoaGhomJ988MGFgYGGgoKCw/aqRyNZziapV0dOtU6y/lBPz/R8GPif19eniwL8hCAQmc7N/7xYqgpV+wEoEES4jx08XVVR/bcCX8unzQi+rwExygAPIbw1guC1VJSiKLkiKLCGgCiC6NcftbbDjVg+MV/XgH1fkSIfByTQgNMjyi24S/sw8IPMqyLyXhVsISDRAFUU3gOg0CvmJrw2oDMn+LbfkFIifQd253Ernb8VB7GLAkWRpAEnwMB5j4VnmIvfBsgT823bkLYVMSa/gRtVBxXUWlGzQmtFECAUghFLTnB7rIE3Q69r+ch8WxFCcz/oQAN3I5TgGd//ZGhWbDFYzHfSCEBQNeF1bbxby4V5Cti3iG2LSGtEjMFvs8ih1oKaa2NMBeQKHBXIdHtTfDhhh9sN441wlwtzgu8EDwikY8BugBbUg4yPC+NNxcTZXT3c7OBMO8P46AGBpVpKwY4QKTh1t8OZZxz3gvwoEMY9NlaMedNmA5pj3QX3qXIsv84I8zxcXNhjTXBLMc/ri7ond/fVMpQWvjdheX16ZlOglZ5wEaqMipafXM0Q9MrXiuFp0HP6vTdA65ktBKwFQQr2vWnl8a04sloxGUr3/KZn9hAs3kzRsc1cfp+8tFyxFfmoCIUq9/ytxfTgxRC1CLIQWFFNm80DVu/d1bPiB9y1B7w2oBTF8cjGbHXl0ghJQLiJiXO/qSnf7s/A/Y/J4mWRMYP9O14S+jRi6Waat2u1JkJmhEg9fZjmVD03YmMaBJWabfe6MA3E2RY/eN1l/csLS49RYUHh3rXd7AW35XcB8jetEKSbIqTRjcxDNLQ3HXqiuECzGxA+1QEBfojM+FvOchP+OWOC07s585oiMgu86WhmKrYmRXBx9t2A3v1GWrjz7PBGurC/M+YWb9+ADNeb9/Bv9vbTleZGauWPQg9gBaumi8xabmu7/biKURqxaWBZump7Stk19wA7nK6tKpoLo2WlhYng9A7BLWTDAIuUPWz70bOtVRgD1+8ZAp1yZdJWa3xJILsi7oKbZQlQHozHb+ZdYDbpBMG2t63ud7Hs4jWm7tkjL2moQyhVvNJVzhU6JiDmO5kT/BXzOjEPKxBTk12kB6TtN8hNGbv0ECTXgamfJCkyYYum4oDj/rfMxTTEDknO6waEyOrZZsVexkca6jwmMZetp48OjEqXmUWfmRNcjHkrWKTDx6yrnlmLaprosyTaWB6Bn511nIyZFYHl9hQM+z5daSNC74AEVsXdNhCkXQzcmEsYYOwbmeyrtmnZRcmRfISALA7XAFOPQDy6m6wCMoVY/z3PO/PKSshS7cwL60RXPntLrhZOGmOun8DPSgh8ZdUf+10rtmmgtPcAP9/DRXAyrxxkUnM7w0fwwveCNjI21gT272fwKQuejOgy9dJqU9E0VpO5zQL2ntBCZaBwN5OxTVJ4y7yvr+cTLM1kvvapZ5SnqZGY6xlvC/co371EN0CW7PfM3xowpmQj2Ge+M1OYmlbTTWy4rPZSdIpH+8zw4R30690FGtGHjGnQnsLz+rnLVPCBeV9vX075oDcw08V8/jfSf1//AggMYYORK/WNAAAAAElFTkSuQmCC","data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAEvklEQVR4nMVXoZbbMBCcvGewUFDQ0NAwsLDwPrPwYGHhwUBDQUHBZdc3uyvZycVpi6p7js+xo52ZnV3JwH8el9e35TNJ4tmv7EPi6utQ+1DwD9ogUKR4XuJ+U0WL/xW4TK/CM/icrkiSHYAIUkp2fgqAk7eGpgVoN2Q0LCkhiyDH/VtrfgSI6RXznBasyxU5zzsASRgaqB5PaK2i6IakgCTBjIQ1JcwEoIrKZwBUqhI/ml4xZ/Bv31bM80zlTUihuqalnzXOpFPQILoB2LCKWGBCZ3BLjaUnUhVjesV8XVcsy4x59hRAhUn0oPw35NamoC4ZFc5T9+CcNYIPqc4ApAfmDJ4zTUjdyFZ31g2opeBW3gEtnmsG5uMqSKrDrBb8ZEyPzJd8xZJXzHlGTtknaQKtilYbanPGogJtG6TdDECCm83hhuc78/DPKYAUzBl8zSuWNCNp8jwbAAYHChlv94yzKITgQ+ohcwRn2VmMPygAllpOM+Y0I0t2szGdjE/mpaDUD9T6gaTFMs4aTwipR0XsILrhzvrGFw8YlORHdzbPPdcMLmijru/cfZD7sTFFCf0dAI4xDyWsQK1Uwd1PabwYFOVBaqagdz7DfwD0WH6nANTyHhLS6XR/zch4A2RG03dsulkzGU6P+qYy10Q7eonuPA7t90Gl6S640uU3c71P7OVHx8P6GiusQFXoSzRzaTEA1u9D6qPjR7j7NeA5gKYVt/ILWRuWaCLZAs1o8gaRGVmpRDfZhoofdn7WZGzOOEcr81Z8ADHtOCu0NVtEGqo9mMZBrt6OCaL7mirwrukTxvTvdQTiwfumXgDQLwC0QdvNFhkGsxzGYfWNAtF3NJ7lDTB9HDh9wOf7okMlahi0BIBO5NmYBPg0Zr3ohau459xRchoy2iz3ht2aBHvBZo2I/ZLBJdh3AH31G2VxtzOI1TDRtcGiT5BkQTKmvH6PXB8U0YKmP5Bww5oIwBuHBY/lqB9HM6qRY/8kAXfE1F3bS8rzxFRQgYQWrvfB78icaeKGo1hwS9kAwMD8HQNxVK+uwbur4PAm71ah/p17vccjXO85ZMl9+Hr/wLwbjDudylYu3wPYT7O0pYIV9dAUp2GmMEozmfjXLJfgZPaI8bLgz5jzThnMV0ujK8ptCu8fNyN7yU49BXP4wCdie928oeiCZDL+RH6S8yPzEsyzeYiLCp+9QjTbMs4+Y9Ssp4cJ9bhNYi1HF/OsEYTvQBj8FfN6ZM5ewY2hmc21Ze57K+4xOWxbnoHPK/u4iK3zzH23Gn9oOx2ttsv1LZFPwBTREVUWQL5DLHjiBsPCkWnlutEKKtlrHSoAehkp8My6B3J4nUE9527O2XrFXufOXOCwuIdw5iq2dwupawRnJXH/OJww3kemsMSlqH56U2y+ow0w9h4Q33fpGNyYm0IrRFZvYFJta870mZEJwJi3L8wfqgD3IPrCEq3VyueQu+rN2cute8J2rVSnyxzeP2Hex+XxC7ZmMl/6rmfvo2MhacN0ppFViz/leWdQjReIM+anADoI86690fB6rxRvp5Tbg9+PXmJxZYoZ7NN30MvZDVukokeM/f2YlONsfdtLLK5fvgD/4e3YAJgvxnT6esJ/Hb8Bp8Zld+twERQAAAAASUVORK5CYII=","data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAExElEQVR4nM1XLZMrOQzsrRogKGhoaDgwcOHC/amBBx8MDBxoaCgotlct25NJNsmDd65yJsl8tLoltT3Afzw+3p+WH4giJn/FR3y+Hu6AGwQGcYeKxH2cHqcdBsR04GN5j6/Q/Alo7j/5MEkRxAzDH8DdGmAbUrsgiaGoIosgDfDNDFf3mA3A8o655hV5PUFT2dlLqMHpHZyE59EaDA51QVZFAbDOAALQQ4rWDzGWd8wJ/nlaUXIK9uMkjGDOo3fFxzQ3qF2gtmEVoIiC2qX9ov2wK7e8Y76uK9aSURLr4AbE3FokkccGcf4gywp4g8Ju4DwTgY75wHV5x5zgeYATkIw7e/52WK2w6xnaKoomJMovDlGBug+Zu0o7xPMApDNPKzSfkKlAzkjaq5+gzRzNDN4a3FjlAqkbUt2gVpG9Ra41OBLGhmID/UX3LEfmBC+lIKUQLhjDJR5SqcB2Y8wii6vEofP7zNGszFCsB6DPugaHANhqmjgTVHu0lJ1ZI+OQe7vAtytgNYIMxlPqyO8NeIJNPV6N5fGPMA4h635zVHqtaJczUK9Qb0ijr2d1+5si+1sIy9N/dyIePRtKGCW+Sdii8gfzITXPh1ntUo8b2EFP5H8aQH+Q34qv8eEKz1/dBes/2GxD2+Uf/U1FpBsP820s2IE47XeS8lcBeMi9se7iIdptPSg0SfC0wqyCsLRREYNYDR8IvxeNox4Y72D3a8ALBVqF12uYSZqGSxWk4FK+UCXByveMKsB1O0Nl2wvvIZMBiN28++/26IRCA6GjSQNaD2DeFFMNtSVYWuFUQunyYwzWszBn6ibbUOrQhnsq7gLwFh7efdt6DseMareGUs/Rflv5hh+WZwbPa05j0aESjase+mrXDkSejWXmh24WF7EFaUKaAiBTGf7DXEN7vjmtIbUNBY4iEuDhfyMAAteZgr0tBB4tftNgmedZ0QSPvk8Znr/jklzPAT7ZRFcRvJ5R7IoTPFxxuh6X3AneHuqB4MY6olDGhctuRXjctTAJppmVgU2pgHY2VMUa1LcAL1wDRtsFa1o2wUXRhGuiRHq5TLeZVtG7el2O+bjzKzJSxR/2P05xc4C3C4rXO+YEniw3ToLnr/6c+idM6/LQFXcByKFQLFYtuhv3Ng7XKMPokmDudWc+c84rWflkHux1hevaO0ljHxQq8Nk9AL8PQJnr0Ub7BTScuUiZQZlz337lfLbdNZgntPzZwSNwdCWswG2De+sFSB8Z9y57gYwOYD+X4XVmFNSRvAX4e+YJjT4R4NMnvJNg3ofTEpzq3ilg6Aw4VpGYG1rkltXKVY97vPSCOcFr/oSF9NOOeGlsIuDt2icNbq9A/7gLgFyj72M6stNg+oISKRrn2x1zBqqo7JgAz2NfMBrWGrxtQaKD26/3kGWk4KO6/3Ra3FAittS0Iu52oiy5KTkwZ1UTnLKTeWxqhmIBNgOIjeot508DeAwiPIlfOnJ/1mHDQU/cyJ7rwnhR6QsUA+DCdCw2fn9svtv4ePxDgJ80umJuq0eAvS1jaR5FF+Dz1W1sRPlmtG9W7JD3nvO/BjCD2FfCg0HtdhpOGZtw3I9R5bPPpwovwDlenmAQ4/hrxD7o1Uvqr1y/Bv9fjH8BWrtyIVimdAEAAAAASUVORK5CYII=","data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAEmUlEQVR4nMVXoZIrOQzsrRpgaGhoODAw8MGD96kHDz4YOHCgoaGh2F51W5pMsptsPXTemmwyGUtqqdVygP95ffz0QM7pM6Wk94l/aV6Yt74sM74MjD70IfN57QX41TDD8PcGfCw/Ob+sFSXnGUBOKKUilyLD4GUn5/yzgb43tNsG9IE1Z5SUUBScYRtjXh7E8s75WiuulwtKrXFvBpAzEi8kOZ1BGMYY6G33LPEZ4JIzKgMwQ2cGAHR+r1Th+wACOZ3/+utv1Loqh0plIJ8+PQBhh7WO/fcG25sQVzoH5FzP6LmHpGF5h/x6/YWVGSj1S6EtEPcGjDGDax25d9gYd+e8784nQR7X8g45nedc7hWO/W6Q6b798y+sNVxKRjbgKkMJ2ezgqZy/WMvZea0FRL9eVtR1PSGfDol4tImQxse+w/YNaB3oWcR0unp9HHmU7lUA2ZGHczrmhiPyQLw74t4mu81wNXZHPlKNpz1sO/l4l4FElrJmtaDWilJm2tlSIo7Y3dC2DW27qdYoZe6LVLujc62DcC8k47EEXDSYvc+5xui62Nf775sywN6Ovn5g9yndsWZ3MkWvQ1geP7rKsb9ZbwbQm8hGtpMDs/OTUtueUp1Oyif0p4Ce2+9FAJgGz85Hl8uyMuVA3zv2PiQmB9O9v5mZa86qN4O9N81Jfp+ytJw/cFPbd+Q0e9tGB0ZHEtGS6j7GdEaDQ2+m5h8i9cT4w93jDHgRQO+47U3IqhmKUUgMIyeMtSqIulZYdZKRnFsTWb8TGdn0/6EmkuJTEEuESWMikvrclMa42CGWWYqiIKjzMkYSeM2l9+HE0Xa/+D13RObsOQDjhjYoYEjuXCmOyIlwMyFPa2WxZ6ppmMTDfegwE90J2jyAAPLdWhLwKXNOmqN+RB3ObaIyzngG4URVSzr56FzqeAogpt/RFhpo8wN5pXHM0RoowgDJVi6uBdsUpDBGcVaXbA25D1xAEZvI5Rxz7Mb1SMakOXEIl52UMFpKddJzCZYSRiVyt5KpD97vRD9MzlWyIwDOe9qgYsRImPfpwOT9fkZa4qG4fbQMRadkoBakWmaG2IKtI42vyINgWxw4OB3VWQOdJYwMP3MAnqAgCiNnf/c+Zsrp3MlF5HT+HXI+27iXj/K7IKplkF0K8Xw4PAeQSCLngdqHJGrjODbJVpuO3yFvJFnJKCUkHcg1y85URpb5MYLl4ZjEXvbaTZUj4smN3ClMr5E3R57CedRa/nSeVkMpaD9RcelYXoDPK3U8Jc15GthDREhIACubI0atB81M3fhfMp2VqrPzeUK/T0rKeKd66t70vYQ87qF63mpxnovS8fO5zwO5GO81/+LcO0DzI7rk5PyuhMBHM/ucujNwISc8AB3B/X6Ui86F3Guef0CuNnxC/tQFeAwiBouz/1DCSH2izJLxJKSXWXsm8WLsvkMe6+P5BqWZyNc49ZxYewwSthvrLnEg+tPuQ0q+r/mPAUQQ0gWd+WZS7eScaqbzwZujVgTROkv3+jfox6svYkjpZ1YYfCjP8fI6gPlb4u0P4B9/HaeUxIvDqNmPe/5k/QfR7HwbblWOWQAAAABJRU5ErkJggg==","data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAEGElEQVR4nMVXLZPjMAzVzgQIGhoGBhYevJ++cOHBhYWGgma9eZKe66RJ7w5dup5mE1vv6VsV+c/Xx99sUtWHnr/Z/delP9/07m+Lqn9j4a31Lpb3XeRj+RN4UX2UUkDC17vL4Xv3BQKriGylSFWV6q+6/DKLlfuXd1pXLVJrkVqqkASE4CS0xX3ojPunBUATgJuq3EqRFQR6lwYLiEiDMjggFwQAvuJgXeW2brKuq5RaAsq6mDVpzcTMxDpWaAcKaubgAAYBWAHgYEjCT0fJKwHXHIfrKtu6yW3bpNbqakGOaXt6NAUXrHwKn1N7B894CMvN0CcE1MGrbLU6MAjU1UVIu9+lWXOtW65u5hoXDV+vcJkHX5BixIR1zq9lgIs+nH1Jn2sJPWHybvINAq1J7+YCHQQmV3FNbxLfkJHROMyeyl0TUIAXleLAkTbQ7p4+a93k7hq30DijG3FC89PUw8wJjrTDVd5aQIMhwEnADyJyR6DZSC/3MTVmNUig2dcMuHfJu7w8mdIJJKA9zC6pOcCZ17vonsw9iQoyb+rHckSP/A5wfIw+ZwqhFiS5+8HU2DNceAi+Y/qdEugpOD5Bx/9PLYZ5YRm4i5Ge5GCZH4gLyEHMUO5cfg9WWvbmwp9FPudzgLgrVF0ItfP8Z81PIoz0OeIH3L4HXLtAvbBEkNV8BlN/wuSKjIidHqi5J1LvPNexR4asLMUTiYUbXYOpqjHgeA8SKLlhnxCAOuAZ1CXqPUFSWwCxbha6+GCFRSZgj+zcbJOGXtvzwK/hJJLOQpRNx+MjA/SeBKjE2bWoyEPngGKU5wYI15cVe0EMoGt+s36QALvfCJzcw5hwAmizczPxqFf1wy442VMYC8vauzecnyCQmju4RNvleglGtPWpQS2h9NMC1N4Pq8p3PvcYmPzpvT41d5cNArEXAQtXMagpryujIV3QJ3pzvQIpHPqkdhw0LjQncUw6337/lDZcMVXZQUDSQAwUm2c4VW9IYE43XWkOgBF4IDb8raO67n0xZ4Gq+7TMI1P6yt+bXfp8r7lKi4oUbpUgGa6dpqGpZiy7MQm5nOxZ+QBSUuvtQnOY/BvWSqsRPD5zIGKcwxn0lyeBjyby+EIdp4lTmPsuSd2yThw1//KAi/3uPjd9EuDwOlkf3TX7zcdwAbVg9eMgyeLhaZeTLPPcJmB8R77vwQlKK9sBfBDAD4R77w+/N3MLcKD0cTyf96PmuC8lzD6yhO34VfN2AJ+y4ECCDmKT4XzAEY3ae9fbJW/IiiPTbHEOjuvlAUozx+roA6MBj0oIX/uKWW533t02EYiR7hz8lABJeF3wXzTM5BSavUIUpj89Oy5YrNk1+CUBkuCQMeb7KaCiD1+dfh54B/6WwCCi6nExZPb3Av/1+g17IATfaczDnQAAAABJRU5ErkJggg=="]</script>
+<script id="attachment-icon-data" type="application/json">{"2244":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBg4ICAoKCgoKCgoKCgoKCgwKChIIChQGCA4KCAwKChAKDA4MChAKCg4MDBAKChIKChQKChAMDBQKChYKChYKCBAOCBIMDA4ODBAOCBIMDBYKChQMCBQMDBAODA4ODhYMChIODhQOChgMChYODBgMChYOChgOCBYODhQQDhQQDhgODBoODhISEBYQDhYQDhwOCBoOChoODhgQDBgQChYQEBoODhgQEBoQDB4MDhgQDBYQEA4UGBgQEBwQChgQEBoQEBQUEB4ODhQSEhYSEBgSChoQEBwQDhoSDiYMDAoYGg4WGCAODhYUEBQUFBIUFhoSEBwSEB4SCiQODCIQDhoUEB4QEBwUChwSDhoUDCAQEB4SECIQDhoUEhQWGBwUEBwSFCgODB4SEiISDBwUEBgWEiQSDh4WChIYHCISDg4aHhQYFiAUDhQYGigQDiIUEBoWFCAUEhoYFiIWDiYSEigSDg4cIhAcHCAYCh4YECwSDh4YFCoSDiIWEC4QDiQWChIcHiwSDhQcHh4YFiAaCCIYDBwaFioUDiYWDCgWECwUEAAmKCwUECoWECIaDBIgHCgYDi4UECYYDhQeJCwWECIcEjQSEC4WECQcDC4YDjAWDioaEBoeHigcDDIUEhggIiwaDjIWEC4YECYcGCYeDDAYDhgiJjAYEioeDC4aEjAaDjIYEhoiJjIaEjQYECwcEiocGhwiJCoeFi4cEi4eCDQaDiogDhokJiwgCDQcDiogEDYaEjIcEh4kJiogHDQeDiQiICAkJC4iDDIgEiQmEioiGjIiDiokFDAkDDAkCC4kEjAiECgmHC4kFiomEi4kECIoKDIkDjQiFi4mGDImDDImEDQmDCgoIjImFDAkJDgkEiQoKjQkGjYmEDIoEiYqLDAoIjQoDjYmFCYsKjIoGjQqEi4qJi4sHDYqDjIqGjYqEjQsFjQqJDYsHDosFi4uKjQsIjYuICwwMDYwIDgwIjYwKDgyKjI0NDo0LDY2Njw0LDw4KDw4MDo4OAAAAAEeGYjAAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAvdJREFUeJxjYIADN2sGfOB3YWUGnxAeBYXBu58+zBIswCVv0nrNPmTx5YdZyjjkM649u7RoxqItj7fYG2CRT269Flu2bMaK2qczjt/LskzAkM949GlOdVP1jIVvFjc1Hd9urxOGIj+t7VJs7+pJ1d1bj105d3jr1NqTkw3VNyPk99tfuxnsmz919sklxQHxPnn9h1cfuWlvaAKTfxt8cta744ubuu9vPxUXn5mZ6e10fFbHqzOGwRpg+bAlS68aJu3qbTruFBC/c2f58rWbGnMuVJetOjm5wdINqECq7urVefmLP127Gm+bmZ136snFOw/mXnr0pXrqqqcrswTFGOQDoxyvXp3albXb1CezecGOTe8//Hp+wdx3xrJao3dvOrkYGFzbPILqrq5bN2NeTvaUfQ8+Hzz07HRHR3XHo5cnT6ppsgAjodPZ3T1o9+MV6+Y4VSy48+PfidPdfcuWdee/fCQiogV0RDtQgaenZ8zrx7O33D1x4/6Z0vzu6fMvXT/wTkRR1QaowGCOubtjXri7w+7Xe2dUV18KCVk0O8lrxut3IjIqKn5ABfxABTk9T2LcHYGGzJjxZcbE2dsO+B7+JCIjomIKUsA72dzD4Whf7rk6C4uiN7d37Vqz7frLq19FRESMZspKAhWwpTo6BoXH5t7/9rHNwmL349u7Ju25+lNERlHxiqmsPFABs5K+pUV4bNTh869+fg+ycHj+59nG7yIiKioqSwVMuUGBzcycJqHpHpu79NmFc6Wx4RYOX/96iKgaqSjK9guww2KMRc44JjS4/2FodLSDhUWVmqjpeVNFxZkCbIhIZ4ssCo+tTAl39LYyLzGXOaG6VMVotyySAgbm9prU2HTPCT23zOeIiMgyie9+Ic6KmvLSCuOCYj13+5pvUOMEqhBgZGdABy52iUHuKeYTzTk54rT4saRuBgY/3aJQ8w3mHNKFzFjlgf5pKfGdYy7gehaHPAODwsGSLlGeabgMADlEu87DTA+3PBDw8grD2QDeszK6GeBRGAAAAABJRU5ErkJggg==","2264":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBgoGBg4ICBIIBgoKCgoKCgoKCg4ICAwKCgwKChIIChQGCBAICA4KCA4KDA4KChAKDA4MDBAMDAwMDA4MDA4MChAMDBQKChYKCg4MChAMDBAOCBIMCBYKChIMChYMChAODBAODhIODhIODhQODhgMChAQDhQOChYOCBIODhYMDBYODBgMChIQDhIQDhQODBYODBgODBgQBhgODhgQChoODhwOCBQSEBYQEBgQChgQChgQChYQDhgQEBoODhoOChoQDB4MDhgQDhgQEBgQEBwQCh4ODBQSEBwQDhgSChoQEBoQEBoSDhwQECYMDCAODhgSEh4QCBYUEhgUEB4SCBwSEBwSDCQODB4SDCIQDhgUEhoUEB4SECIQDiAQEBwSEBoUEhwSEhwUDiISDCgODBoUEhwUECQQDh4WCCISDBoWEh4WDCAUDh4UEiQSDigQDhoYFCAUFCIWECgSDhwWFCIWECAYCh4YECwSDioSDioSDiYUEiIYCiQWCh4YFiIWECwSDiAaCCIYDCoUDiwSECYWDCgWEB4aFioWDiwUECAaFCQaCigYDi4UECoYCiwWECAaGCgaEDAWDi4WEDQSECQcECQcDC4YDioYECAeGCgcDDIUEiAeGCwaDi4YEDIWECoaEiYeDCIeGCocDDAYDjAYEi4aEjAaEDIYEiQgFjIaEDQYECocGiwcEi4eCDQaDiogDjIaEi4gBCogEDQcDiwgDjYaEjIcEiYgHDQeDigiGCwiECgiICogHC4iDDIgEigiHjIgDCoiGjIgEjAiDDAkBi4kEjIiEC4kFiomEiokHC4kECokIjIkDjQiFi4mGDImDDImEDQmDDImFDYiGDgiFDgkEDIkJDYmEDQmHC4mJDgkFDQoDDAoIjQoEDYmEjYmGDIqGDQqEjIsEC4sHDYqDjIqGjAqJDYqEjQsFjAqKDYsHDguEjQsJDQsJDYuIDYwIDYwLDgwIjYwKDgyKjYyMDY0Mjo0LDg0Njw4KDo4NDw4MDw4Njw8OgAAACP5LrhAAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAu1JREFUeJxjYEAALwa8IK88h4MFn3zolkf3snhxyps2XXKPmH/+XpY8DvnMS4/PLZiyYN3DdW4G2MxvuhRXsnTysupbU07czHJMx5DPvP+hv6qxcsq8V/MbGw9tdDeMQZGfVnsurmtFX2Xr+sMXTu5fP6F6zyRzDST5fW6XrkQGFEyYf3TJxMTExIn9h1YcuOJubgqTfxd6dMabo/Mbu+5vPJZT39HRYRx+aEbL8xPmQZoQBQsXXXRI3drVeCg7u3Tz5u6de/cuzjlTVbL86KQ6a1DYihVfvDi7YP6HSxdLQzomdhx79O3H753n7n6smrD80RJQwEk5J7tevDihPX9bffbuF+93H3z7+9/rM2YBU5ZWO7x5VcfBwKDX7BfWcHH16imzO06///7929mzj4+3tFS23H22/6iuKhsDg0ebu49P2JYHyzYt3P3i089/f08e7+pcurS14Nl9CQlloCOCgQrCXF0SXj6YsunWkat3jtYUtE6dc+7yrjcScjr6QAVSs+19XDtifVy2vNwxparqXETEgsmp/lNeAuXV1EAKuCbZu3Z/uh3r4woyZMrHKb2TN+wK2P9BQk5CzQqkgHOSvY/Lowm5Jxvs7IpfXdu6deWGy88ufpaQkLCZLisEUpBkF+YTm5F7/8v7Zku7LQ+ub+3bfvGHhJyCwgUrWVGgAlZpFRPvsJTk/aee//jqa+fy4tfjtV8lJNTU1BZJWLGDwpqV1UJU1Tsud9GTMyfz4/xcXT7/8ZPQcVBTkO3h44LFGJu4UWxUZM+9qPiwMFfLCl1Jq1NWCgrTJTgRkc5pW5QQV56V4FrqZF/sIHfKapGazRZZJAUMrMFpSXEZvqs+3TCbKSEhyyiz5akwO2rKs/AIjM3w3RNgts6MR0KWmY+JiwEdqGslhcWm2Pea8XAHKnOxYUneDPraRVH26+y5hT1YsUmD/BNdHDDTXlBvLg55BgaRWcXtkvyFuAwAOUSxzFNLCbc8EHByCsDZAFHsNCev4gN5AAAAAElFTkSuQmCC","2242":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBg4ICAoKCgoKCgoKCgoKCgwKChIIChQGCA4KCAwKChAKDA4MChAKCg4MDBAKChIKChQKChAMDBQKChYKChYKCBAOCBIMDA4ODBAOCBIMDBYKChQMCBQMDBAODA4ODhYMChIODhQOChgMChYODBgMChYOChgOCBYODhQQDhQQDhgODBoODhISEBYQDhYQDhwOCBoOChoODhgQDBgQChYQEBoODhgQEBoQDB4MDhgQDBYQEA4UGBgQEBwQChgQEBoQEBQUEB4ODhQSEhYSEBgSChoQEBwQDhoSDiYMDAoYGg4WGCAODhYUEBQUFBIUFhoSEBwSEB4SCiQODCIQDhoUEB4QEBwUChwSDhoUDCAQEB4SECIQDhoUEhQWGBwUEBwSFCgODB4SEiISDBwUEBgWEiQSDh4WChIYHCISDg4aHhQYFiAUDhQYGigQDiIUEBoWFCAUEhoYFiIWDiYSEigSDg4cIhAcHCAYCh4YECwSDh4YFCoSDiIWEC4QDiQWChIcHiwSDhQcHh4YFiAaCCIYDBwaFioUDiYWDCgWECwUEAAmKCwUECoWECIaDBIgHCgYDi4UECYYDhQeJCwWECIcEjQSEC4WECQcDC4YDjAWDioaEBoeHigcDDIUEhggIiwaDjIWEC4YECYcGCYeDDAYDhgiJjAYEioeDC4aEjAaDjIYEhoiJjIaEjQYECwcEiocGhwiJCoeFi4cEi4eCDQaDiogDhokJiwgCDQcDiogEDYaEjIcEh4kJiogHDQeDiQiICAkJC4iDDIgEiQmEioiGjIiDiokFDAkDDAkCC4kEjAiECgmHC4kFiomEi4kECIoKDIkDjQiFi4mGDImDDImEDQmDCgoIjImFDAkJDgkEiQoKjQkGjYmEDIoEiYqLDAoIjQoDjYmFCYsKjIoGjQqEi4qJi4sHDYqDjIqGjYqEjQsFjQqJDYsHDosFi4uKjQsIjYuICwwMDYwIDgwIjYwKDgyKjI0NDo0LDY2Njw0LDw4KDw4MDo4OAAAAAEeGYjAAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAvdJREFUeJxjYIADN2sGfOB3YWUGnxAeBYXBu58+zBIswCVv0nrNPmTx5YdZyjjkM649u7RoxqItj7fYG2CRT269Flu2bMaK2qczjt/LskzAkM949GlOdVP1jIVvFjc1Hd9urxOGIj+t7VJs7+pJ1d1bj105d3jr1NqTkw3VNyPk99tfuxnsmz919sklxQHxPnn9h1cfuWlvaAKTfxt8cta744ubuu9vPxUXn5mZ6e10fFbHqzOGwRpg+bAlS68aJu3qbTruFBC/c2f58rWbGnMuVJetOjm5wdINqECq7urVefmLP127Gm+bmZ136snFOw/mXnr0pXrqqqcrswTFGOQDoxyvXp3albXb1CezecGOTe8//Hp+wdx3xrJao3dvOrkYGFzbPILqrq5bN2NeTvaUfQ8+Hzz07HRHR3XHo5cnT6ppsgAjodPZ3T1o9+MV6+Y4VSy48+PfidPdfcuWdee/fCQiogV0RDtQgaenZ8zrx7O33D1x4/6Z0vzu6fMvXT/wTkRR1QaowGCOubtjXri7w+7Xe2dUV18KCVk0O8lrxut3IjIqKn5ABfxABTk9T2LcHYGGzJjxZcbE2dsO+B7+JCIjomIKUsA72dzD4Whf7rk6C4uiN7d37Vqz7frLq19FRESMZspKAhWwpTo6BoXH5t7/9rHNwmL349u7Ju25+lNERlHxiqmsPFABs5K+pUV4bNTh869+fg+ycHj+59nG7yIiKioqSwVMuUGBzcycJqHpHpu79NmFc6Wx4RYOX/96iKgaqSjK9guww2KMRc44JjS4/2FodLSDhUWVmqjpeVNFxZkCbIhIZ4ssCo+tTAl39LYyLzGXOaG6VMVotyySAgbm9prU2HTPCT23zOeIiMgyie9+Ic6KmvLSCuOCYj13+5pvUOMEqhBgZGdABy52iUHuKeYTzTk54rT4saRuBgY/3aJQ8w3mHNKFzFjlgf5pKfGdYy7gehaHPAODwsGSLlGeabgMADlEu87DTA+3PBDw8grD2QDeszK6GeBRGAAAAABJRU5ErkJggg==","2327":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBgoGBg4ICAoKCgoKCgoKChIIChQGCAwKCgwKCg4KCA4KDBAKDA4MCg4MDBIKChAKCg4MDBQKCg4MChAMDBQKChYKCg4MChAMDBIMCBYKCgoOGBAODBYMCgwOGBAODhIOChIODBIODhgMChAQDhQODhIODhYMDBYODA4OGBIQDhIQDhgMChYOChgOCBYQDBgODhQQEBgODBIQEAISKhAQHBYQEBwOCBgQChoOCgoSIhYQDhgQDBgQChgQEBoODhIQGhoQDB4MDg4SGhgQDhISEhgQEBQSEB4ODAoSJhoQEBwQDhgSChoQEAYWKBQQIBoQEBoSDhYSFhQUEhwQEB4QCiYMDCAODhgSEhwSEB4SCBoSDiQODB4QEB4SDCIQDhYUEhgUEiAQEBwUDh4SECIQDgoYJhYSIhgUGBoUEBwSEhIWHigODCISDBoUEgoWLB4WCCQSDiISDh4UEiAUDigQDhoYFCAUFBAYKAgcLiIWECYSEigSDiAYCh4YECwSDioSDi4QDiIYCiQWCgwcLCIWECwSDiAaCAoeMCIYDCoUDiYWDCgWECwUECwUECoWECIaCigYDi4UECYaBiYYDgocOgwgMBIaNiQaECwWDjQSEC4WECQcDDAWDioaEBoeICAeGCAcGCgcDDIUEiwaDjIWEC4YEBAgMCYcGCYeDDAYEioeDDAYDi4aEhAiNDQYEjIaEiwcEiocGhAkNi4cEi4eCDQaDg4kOCQgHCogDhwiKDQcDi4gAiogEDYaEjIcEhQmNCogHDQeDiYiHiIiJi4iDDIgEioiGjIiDigkIDAkDCwkEjAkCDAiEC4kFiomEi4kEDIkDjQiFi4mGBgoPjQmDDImEDImFBwqNiYmLjAkJDgkEjQkGjYmEBgsPjImHDQoDjAoIjYmFBwuOjIqGCgqKjQqEi4sHDYqDiYqOjIqGjYqEjQsFjQqJDYsHDguEDQsIi4uMDYuICYyOjYwIDgwIjYwKDgyKiw2Pjo0LDA2Pjw4KDw4MDg4PAAAACRMqqtAAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAuxJREFUeJxjYEAAXwa8oKSuVFAYn3z0vqePigVwytt2XPeMXX75UbEiDvnC688vLZuzbOvjrWEG2MzvuJ5Wu3bO6sYHc07eK3bKwpAvfPh5fkN7w5ylb5e3t5/c5WkcgyI/s/lSWv/ayQ19205cOX9s26zG01Mt9JDkD4VdvxEfUTZr3umVmfLy8hlTjq09fsPTwhYm/y769Kz3J5e39z3cdTbFzMvf39To5Kzu1+cswvQhClauuuaQu6e//aSRltbevZXrt+zoTLzYULvu9NQWO1DYilRfu7a4bPnn69e0ZFxygs8+u3r/yYJLD782zFr3dA0o4CRcU7yvXZvVW7zP3Dq9dcXunR8+/X520SFiztpGq/dvW/gYGLS7QqParm3cOGexY8H0gze/HD3y/Ex3d0P3w5enT+uqsTIwePR4BgZG7Xu8euN8t6oVN3/+O3+mb8LatX1lLx+KSSkBHRHS4xnq7R6Y+ubxvK13T916cK6mrG/2kkvXDr8Xk9bUASqQmO/g7R0QF+i+782BOQ0Nl2Jjl83LDZ/zBiivogJSwDXfITBz2qvUQG+gIXPmfJ0zad72wxHHPotJi6lYghRwTnUIdD8zofR8m7199ds7e/Zs2H7t5bVvYmJiVnOl+EAKsu2jAuPSSp9//9hlbr/v8Z09k/df+yUmLSd3xVJKCKiARVLZ0C8uLeXYhde/fgTZu7/483zzDzExFRWVVWKWbKCwZmExEVLzSy5d9fzi+Zq0OG/3b39DxTStVOSkJnJzwWKMVdAwNSF+4oOE5GRve/N6XXHLC5ZycnPFOBGRzmlTkZpWl5fq7ejsUO0gfcZylYrVPikkBQwsIfnZaUVBE2fcdpgvJibFKLXvhSgbasoz8YiMSwvaF+GwSZdDTIqZm4mLAR2oqmdHxeU5THLgYI9UwpQGAR2NigSHTQ7soh4sWOWB/kmqjpjvwKu9EIc80DuLqnvFecpxGQByiGy1j7oCbnmQIZz8cDYA6pcyIzjal/QAAAAASUVORK5CYII=","2243":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBg4ICAoKCgoKCgoKCgoKCgwKChIIChQGCA4KCAwKChAKDA4MChAKCg4MDBAKChIKChQKChAMDBQKChYKChYKCBAOCBIMDA4ODBAOCBIMDBYKChQMCBQMDBAODA4ODhYMChIODhQOChgMChYODBgMChYOChgOCBYODhQQDhQQDhgODBoODhISEBYQDhYQDhwOCBoOChoODhgQDBgQChYQEBoODhgQEBoQDB4MDhgQDBYQEA4UGBgQEBwQChgQEBoQEBQUEB4ODhQSEhYSEBgSChoQEBwQDhoSDiYMDAoYGg4WGCAODhYUEBQUFBIUFhoSEBwSEB4SCiQODCIQDhoUEB4QEBwUChwSDhoUDCAQEB4SECIQDhoUEhQWGBwUEBwSFCgODB4SEiISDBwUEBgWEiQSDh4WChIYHCISDg4aHhQYFiAUDhQYGigQDiIUEBoWFCAUEhoYFiIWDiYSEigSDg4cIhAcHCAYCh4YECwSDh4YFCoSDiIWEC4QDiQWChIcHiwSDhQcHh4YFiAaCCIYDBwaFioUDiYWDCgWECwUEAAmKCwUECoWECIaDBIgHCgYDi4UECYYDhQeJCwWECIcEjQSEC4WECQcDC4YDjAWDioaEBoeHigcDDIUEhggIiwaDjIWEC4YECYcGCYeDDAYDhgiJjAYEioeDC4aEjAaDjIYEhoiJjIaEjQYECwcEiocGhwiJCoeFi4cEi4eCDQaDiogDhokJiwgCDQcDiogEDYaEjIcEh4kJiogHDQeDiQiICAkJC4iDDIgEiQmEioiGjIiDiokFDAkDDAkCC4kEjAiECgmHC4kFiomEi4kECIoKDIkDjQiFi4mGDImDDImEDQmDCgoIjImFDAkJDgkEiQoKjQkGjYmEDIoEiYqLDAoIjQoDjYmFCYsKjIoGjQqEi4qJi4sHDYqDjIqGjYqEjQsFjQqJDYsHDosFi4uKjQsIjYuICwwMDYwIDgwIjYwKDgyKjI0NDo0LDY2Njw0LDw4KDw4MDo4OAAAAAEeGYjAAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAvdJREFUeJxjYIADN2sGfOB3YWUGnxAeBYXBu58+zBIswCVv0nrNPmTx5YdZyjjkM649u7RoxqItj7fYG2CRT269Flu2bMaK2qczjt/LskzAkM949GlOdVP1jIVvFjc1Hd9urxOGIj+t7VJs7+pJ1d1bj105d3jr1NqTkw3VNyPk99tfuxnsmz919sklxQHxPnn9h1cfuWlvaAKTfxt8cta744ubuu9vPxUXn5mZ6e10fFbHqzOGwRpg+bAlS68aJu3qbTruFBC/c2f58rWbGnMuVJetOjm5wdINqECq7urVefmLP127Gm+bmZ136snFOw/mXnr0pXrqqqcrswTFGOQDoxyvXp3albXb1CezecGOTe8//Hp+wdx3xrJao3dvOrkYGFzbPILqrq5bN2NeTvaUfQ8+Hzz07HRHR3XHo5cnT6ppsgAjodPZ3T1o9+MV6+Y4VSy48+PfidPdfcuWdee/fCQiogV0RDtQgaenZ8zrx7O33D1x4/6Z0vzu6fMvXT/wTkRR1QaowGCOubtjXri7w+7Xe2dUV18KCVk0O8lrxut3IjIqKn5ABfxABTk9T2LcHYGGzJjxZcbE2dsO+B7+JCIjomIKUsA72dzD4Whf7rk6C4uiN7d37Vqz7frLq19FRESMZspKAhWwpTo6BoXH5t7/9rHNwmL349u7Ju25+lNERlHxiqmsPFABs5K+pUV4bNTh869+fg+ycHj+59nG7yIiKioqSwVMuUGBzcycJqHpHpu79NmFc6Wx4RYOX/96iKgaqSjK9guww2KMRc44JjS4/2FodLSDhUWVmqjpeVNFxZkCbIhIZ4ssCo+tTAl39LYyLzGXOaG6VMVotyySAgbm9prU2HTPCT23zOeIiMgyie9+Ic6KmvLSCuOCYj13+5pvUOMEqhBgZGdABy52iUHuKeYTzTk54rT4saRuBgY/3aJQ8w3mHNKFzFjlgf5pKfGdYy7gehaHPAODwsGSLlGeabgMADlEu87DTA+3PBDw8grD2QDeszK6GeBRGAAAAABJRU5ErkJggg==","2245":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBg4ICAoKCgoKCgoKCgoKCgwKChIIChQGCA4KCAwKChAKDA4MChAKCg4MDBAKChIKChQKChAMDBQKChYKChYKCBAOCBIMDA4ODBAOCBIMDBYKChQMCBQMDBAODA4ODhYMChIODhQOChgMChYODBgMChYOChgOCBYODhQQDhQQDhgODBoODhISEBYQDhYQDhwOCBoOChoODhgQDBgQChYQEBoODhgQEBoQDB4MDhgQDBYQEA4UGBgQEBwQChgQEBoQEBQUEB4ODhQSEhYSEBgSChoQEBwQDhoSDiYMDAoYGg4WGCAODhYUEBQUFBIUFhoSEBwSEB4SCiQODCIQDhoUEB4QEBwUChwSDhoUDCAQEB4SECIQDhoUEhQWGBwUEBwSFCgODB4SEiISDBwUEBgWEiQSDh4WChIYHCISDg4aHhQYFiAUDhQYGigQDiIUEBoWFCAUEhoYFiIWDiYSEigSDg4cIhAcHCAYCh4YECwSDh4YFCoSDiIWEC4QDiQWChIcHiwSDhQcHh4YFiAaCCIYDBwaFioUDiYWDCgWECwUEAAmKCwUECoWECIaDBIgHCgYDi4UECYYDhQeJCwWECIcEjQSEC4WECQcDC4YDjAWDioaEBoeHigcDDIUEhggIiwaDjIWEC4YECYcGCYeDDAYDhgiJjAYEioeDC4aEjAaDjIYEhoiJjIaEjQYECwcEiocGhwiJCoeFi4cEi4eCDQaDiogDhokJiwgCDQcDiogEDYaEjIcEh4kJiogHDQeDiQiICAkJC4iDDIgEiQmEioiGjIiDiokFDAkDDAkCC4kEjAiECgmHC4kFiomEi4kECIoKDIkDjQiFi4mGDImDDImEDQmDCgoIjImFDAkJDgkEiQoKjQkGjYmEDIoEiYqLDAoIjQoDjYmFCYsKjIoGjQqEi4qJi4sHDYqDjIqGjYqEjQsFjQqJDYsHDosFi4uKjQsIjYuICwwMDYwIDgwIjYwKDgyKjI0NDo0LDY2Njw0LDw4KDw4MDo4OAAAAAEeGYjAAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAvdJREFUeJxjYIADN2sGfOB3YWUGnxAeBYXBu58+zBIswCVv0nrNPmTx5YdZyjjkM649u7RoxqItj7fYG2CRT269Flu2bMaK2qczjt/LskzAkM949GlOdVP1jIVvFjc1Hd9urxOGIj+t7VJs7+pJ1d1bj105d3jr1NqTkw3VNyPk99tfuxnsmz919sklxQHxPnn9h1cfuWlvaAKTfxt8cta744ubuu9vPxUXn5mZ6e10fFbHqzOGwRpg+bAlS68aJu3qbTruFBC/c2f58rWbGnMuVJetOjm5wdINqECq7urVefmLP127Gm+bmZ136snFOw/mXnr0pXrqqqcrswTFGOQDoxyvXp3albXb1CezecGOTe8//Hp+wdx3xrJao3dvOrkYGFzbPILqrq5bN2NeTvaUfQ8+Hzz07HRHR3XHo5cnT6ppsgAjodPZ3T1o9+MV6+Y4VSy48+PfidPdfcuWdee/fCQiogV0RDtQgaenZ8zrx7O33D1x4/6Z0vzu6fMvXT/wTkRR1QaowGCOubtjXri7w+7Xe2dUV18KCVk0O8lrxut3IjIqKn5ABfxABTk9T2LcHYGGzJjxZcbE2dsO+B7+JCIjomIKUsA72dzD4Whf7rk6C4uiN7d37Vqz7frLq19FRESMZspKAhWwpTo6BoXH5t7/9rHNwmL349u7Ju25+lNERlHxiqmsPFABs5K+pUV4bNTh869+fg+ycHj+59nG7yIiKioqSwVMuUGBzcycJqHpHpu79NmFc6Wx4RYOX/96iKgaqSjK9guww2KMRc44JjS4/2FodLSDhUWVmqjpeVNFxZkCbIhIZ4ssCo+tTAl39LYyLzGXOaG6VMVotyySAgbm9prU2HTPCT23zOeIiMgyie9+Ic6KmvLSCuOCYj13+5pvUOMEqhBgZGdABy52iUHuKeYTzTk54rT4saRuBgY/3aJQ8w3mHNKFzFjlgf5pKfGdYy7gehaHPAODwsGSLlGeabgMADlEu87DTA+3PBDw8grD2QDeszK6GeBRGAAAAABJRU5ErkJggg==","2348":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBg4ICAoKCgoKCgoKCgoKCgwKChIIChQGCA4KCAwKChAKDA4MChAKCg4MDBAKChIKChQKChAMDBQKChYKChYKCBAOCBIMDA4ODBAOCBIMDBYKChQMCBQMDBAODA4ODhYMChIODhQOChgMChYODBgMChYOChgOCBYODhQQDhQQDhgODBoODhISEBYQDhYQDhwOCBoOChoODhgQDBgQChYQEBoODhgQEBoQDB4MDhgQDBYQEA4UGBgQEBwQChgQEBoQEBQUEB4ODhQSEhYSEBgSChoQEBwQDhoSDiYMDAoYGg4WGCAODhYUEBQUFBIUFhoSEBwSEB4SCiQODCIQDhoUEB4QEBwUChwSDhoUDCAQEB4SECIQDhoUEhQWGBwUEBwSFCgODB4SEiISDBwUEBgWEiQSDh4WChIYHCISDg4aHhQYFiAUDhQYGigQDiIUEBoWFCAUEhoYFiIWDiYSEigSDg4cIhAcHCAYCh4YECwSDh4YFCoSDiIWEC4QDiQWChIcHiwSDhQcHh4YFiAaCCIYDBwaFioUDiYWDCgWECwUEAAmKCwUECoWECIaDBIgHCgYDi4UECYYDhQeJCwWECIcEjQSEC4WECQcDC4YDjAWDioaEBoeHigcDDIUEhggIiwaDjIWEC4YECYcGCYeDDAYDhgiJjAYEioeDC4aEjAaDjIYEhoiJjIaEjQYECwcEiocGhwiJCoeFi4cEi4eCDQaDiogDhokJiwgCDQcDiogEDYaEjIcEh4kJiogHDQeDiQiICAkJC4iDDIgEiQmEioiGjIiDiokFDAkDDAkCC4kEjAiECgmHC4kFiomEi4kECIoKDIkDjQiFi4mGDImDDImEDQmDCgoIjImFDAkJDgkEiQoKjQkGjYmEDIoEiYqLDAoIjQoDjYmFCYsKjIoGjQqEi4qJi4sHDYqDjIqGjYqEjQsFjQqJDYsHDosFi4uKjQsIjYuICwwMDYwIDgwIjYwKDgyKjI0NDo0LDY2Njw0LDw4KDw4MDo4OAAAAAEeGYjAAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAvdJREFUeJxjYIADN2sGfOB3YWUGnxAeBYXBu58+zBIswCVv0nrNPmTx5YdZyjjkM649u7RoxqItj7fYG2CRT269Flu2bMaK2qczjt/LskzAkM949GlOdVP1jIVvFjc1Hd9urxOGIj+t7VJs7+pJ1d1bj105d3jr1NqTkw3VNyPk99tfuxnsmz919sklxQHxPnn9h1cfuWlvaAKTfxt8cta744ubuu9vPxUXn5mZ6e10fFbHqzOGwRpg+bAlS68aJu3qbTruFBC/c2f58rWbGnMuVJetOjm5wdINqECq7urVefmLP127Gm+bmZ136snFOw/mXnr0pXrqqqcrswTFGOQDoxyvXp3albXb1CezecGOTe8//Hp+wdx3xrJao3dvOrkYGFzbPILqrq5bN2NeTvaUfQ8+Hzz07HRHR3XHo5cnT6ppsgAjodPZ3T1o9+MV6+Y4VSy48+PfidPdfcuWdee/fCQiogV0RDtQgaenZ8zrx7O33D1x4/6Z0vzu6fMvXT/wTkRR1QaowGCOubtjXri7w+7Xe2dUV18KCVk0O8lrxut3IjIqKn5ABfxABTk9T2LcHYGGzJjxZcbE2dsO+B7+JCIjomIKUsA72dzD4Whf7rk6C4uiN7d37Vqz7frLq19FRESMZspKAhWwpTo6BoXH5t7/9rHNwmL349u7Ju25+lNERlHxiqmsPFABs5K+pUV4bNTh869+fg+ycHj+59nG7yIiKioqSwVMuUGBzcycJqHpHpu79NmFc6Wx4RYOX/96iKgaqSjK9guww2KMRc44JjS4/2FodLSDhUWVmqjpeVNFxZkCbIhIZ4ssCo+tTAl39LYyLzGXOaG6VMVotyySAgbm9prU2HTPCT23zOeIiMgyie9+Ic6KmvLSCuOCYj13+5pvUOMEqhBgZGdABy52iUHuKeYTzTk54rT4saRuBgY/3aJQ8w3mHNKFzFjlgf5pKfGdYy7gehaHPAODwsGSLlGeabgMADlEu87DTA+3PBDw8grD2QDeszK6GeBRGAAAAABJRU5ErkJggg==","2410":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBg4ICAoKCgoKCgoKCgoKCgwKChIIChQGCA4KCAwKChAKDA4MChAKCg4MDBAKChIKChQKChAMDBQKChYKChYKCBAOCBIMDA4ODBAOCBIMDBYKChQMCBQMDBAODA4ODhYMChIODhQOChgMChYODBgMChYOChgOCBYODhQQDhQQDhgODBoODhISEBYQDhYQDhwOCBoOChoODhgQDBgQChYQEBoODhgQEBoQDB4MDhgQDBYQEA4UGBgQEBwQChgQEBoQEBQUEB4ODhQSEhYSEBgSChoQEBwQDhoSDiYMDAoYGg4WGCAODhYUEBQUFBIUFhoSEBwSEB4SCiQODCIQDhoUEB4QEBwUChwSDhoUDCAQEB4SECIQDhoUEhQWGBwUEBwSFCgODB4SEiISDBwUEBgWEiQSDh4WChIYHCISDg4aHhQYFiAUDhQYGigQDiIUEBoWFCAUEhoYFiIWDiYSEigSDg4cIhAcHCAYCh4YECwSDh4YFCoSDiIWEC4QDiQWChIcHiwSDhQcHh4YFiAaCCIYDBwaFioUDiYWDCgWECwUEAAmKCwUECoWECIaDBIgHCgYDi4UECYYDhQeJCwWECIcEjQSEC4WECQcDC4YDjAWDioaEBoeHigcDDIUEhggIiwaDjIWEC4YECYcGCYeDDAYDhgiJjAYEioeDC4aEjAaDjIYEhoiJjIaEjQYECwcEiocGhwiJCoeFi4cEi4eCDQaDiogDhokJiwgCDQcDiogEDYaEjIcEh4kJiogHDQeDiQiICAkJC4iDDIgEiQmEioiGjIiDiokFDAkDDAkCC4kEjAiECgmHC4kFiomEi4kECIoKDIkDjQiFi4mGDImDDImEDQmDCgoIjImFDAkJDgkEiQoKjQkGjYmEDIoEiYqLDAoIjQoDjYmFCYsKjIoGjQqEi4qJi4sHDYqDjIqGjYqEjQsFjQqJDYsHDosFi4uKjQsIjYuICwwMDYwIDgwIjYwKDgyKjI0NDo0LDY2Njw0LDw4KDw4MDo4OAAAAAEeGYjAAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAvdJREFUeJxjYIADN2sGfOB3YWUGnxAeBYXBu58+zBIswCVv0nrNPmTx5YdZyjjkM649u7RoxqItj7fYG2CRT269Flu2bMaK2qczjt/LskzAkM949GlOdVP1jIVvFjc1Hd9urxOGIj+t7VJs7+pJ1d1bj105d3jr1NqTkw3VNyPk99tfuxnsmz919sklxQHxPnn9h1cfuWlvaAKTfxt8cta744ubuu9vPxUXn5mZ6e10fFbHqzOGwRpg+bAlS68aJu3qbTruFBC/c2f58rWbGnMuVJetOjm5wdINqECq7urVefmLP127Gm+bmZ136snFOw/mXnr0pXrqqqcrswTFGOQDoxyvXp3albXb1CezecGOTe8//Hp+wdx3xrJao3dvOrkYGFzbPILqrq5bN2NeTvaUfQ8+Hzz07HRHR3XHo5cnT6ppsgAjodPZ3T1o9+MV6+Y4VSy48+PfidPdfcuWdee/fCQiogV0RDtQgaenZ8zrx7O33D1x4/6Z0vzu6fMvXT/wTkRR1QaowGCOubtjXri7w+7Xe2dUV18KCVk0O8lrxut3IjIqKn5ABfxABTk9T2LcHYGGzJjxZcbE2dsO+B7+JCIjomIKUsA72dzD4Whf7rk6C4uiN7d37Vqz7frLq19FRESMZspKAhWwpTo6BoXH5t7/9rHNwmL349u7Ju25+lNERlHxiqmsPFABs5K+pUV4bNTh869+fg+ycHj+59nG7yIiKioqSwVMuUGBzcycJqHpHpu79NmFc6Wx4RYOX/96iKgaqSjK9guww2KMRc44JjS4/2FodLSDhUWVmqjpeVNFxZkCbIhIZ4ssCo+tTAl39LYyLzGXOaG6VMVotyySAgbm9prU2HTPCT23zOeIiMgyie9+Ic6KmvLSCuOCYj13+5pvUOMEqhBgZGdABy52iUHuKeYTzTk54rT4saRuBgY/3aJQ8w3mHNKFzFjlgf5pKfGdYy7gehaHPAODwsGSLlGeabgMADlEu87DTA+3PBDw8grD2QDeszK6GeBRGAAAAABJRU5ErkJggg==","2353":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBgoGBg4ICBIIBgoKCgoKCgoKCg4ICAwKCgwKChIIChQGCBAICA4KCA4KDA4KChAKDA4MDBAMDAwMDA4MDA4MChAMDBQKChYKCg4MChAMDBAOCBIMCBYKChIMChYMChAODBAODhIODhIODhQODhgMChAQDhQOChYOCBIODhYMDBYODBgMChIQDhIQDhQODBYODBgODBgQBhgODhgQChoODhwOCBQSEBYQEBgQChgQChgQChYQDhgQEBoODhoOChoQDB4MDhgQDhgQEBgQEBwQCh4ODBQSEBwQDhgSChoQEBoQEBoSDhwQECYMDCAODhgSEh4QCBYUEhgUEB4SCBwSEBwSDCQODB4SDCIQDhgUEhoUEB4SECIQDiAQEBwSEBoUEhwSEhwUDiISDCgODBoUEhwUECQQDh4WCCISDBoWEh4WDCAUDh4UEiQSDigQDhoYFCAUFCIWECgSDhwWFCIWECAYCh4YECwSDioSDioSDiYUEiIYCiQWCh4YFiIWECwSDiAaCCIYDCoUDiwSECYWDCgWEB4aFioWDiwUECAaFCQaCigYDi4UECoYCiwWECAaGCgaEDAWDi4WEDQSECQcECQcDC4YDioYECAeGCgcDDIUEiAeGCwaDi4YEDIWECoaEiYeDCIeGCocDDAYDjAYEi4aEjAaEDIYEiQgFjIaEDQYECocGiwcEi4eCDQaDiogDjIaEi4gBCogEDQcDiwgDjYaEjIcEiYgHDQeDigiGCwiECgiICogHC4iDDIgEigiHjIgDCoiGjIgEjAiDDAkBi4kEjIiEC4kFiomEiokHC4kECokIjIkDjQiFi4mGDImDDImEDQmDDImFDYiGDgiFDgkEDIkJDYmEDQmHC4mJDgkFDQoDDAoIjQoEDYmEjYmGDIqGDQqEjIsEC4sHDYqDjIqGjAqJDYqEjQsFjAqKDYsHDguEjQsJDQsJDYuIDYwIDYwLDgwIjYwKDgyKjYyMDY0Mjo0LDg0Njw4KDo4NDw4MDw4Njw8OgAAACP5LrhAAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAu1JREFUeJxjYEAALwa8IK88h4MFn3zolkf3snhxyps2XXKPmH/+XpY8DvnMS4/PLZiyYN3DdW4G2MxvuhRXsnTysupbU07czHJMx5DPvP+hv6qxcsq8V/MbGw9tdDeMQZGfVnsurmtFX2Xr+sMXTu5fP6F6zyRzDST5fW6XrkQGFEyYf3TJxMTExIn9h1YcuOJubgqTfxd6dMabo/Mbu+5vPJZT39HRYRx+aEbL8xPmQZoQBQsXXXRI3drVeCg7u3Tz5u6de/cuzjlTVbL86KQ6a1DYihVfvDi7YP6HSxdLQzomdhx79O3H753n7n6smrD80RJQwEk5J7tevDihPX9bffbuF+93H3z7+9/rM2YBU5ZWO7x5VcfBwKDX7BfWcHH16imzO06///7929mzj4+3tFS23H22/6iuKhsDg0ebu49P2JYHyzYt3P3i089/f08e7+pcurS14Nl9CQlloCOCgQrCXF0SXj6YsunWkat3jtYUtE6dc+7yrjcScjr6QAVSs+19XDtifVy2vNwxparqXETEgsmp/lNeAuXV1EAKuCbZu3Z/uh3r4woyZMrHKb2TN+wK2P9BQk5CzQqkgHOSvY/Lowm5Jxvs7IpfXdu6deWGy88ufpaQkLCZLisEUpBkF+YTm5F7/8v7Zku7LQ+ub+3bfvGHhJyCwgUrWVGgAlZpFRPvsJTk/aee//jqa+fy4tfjtV8lJNTU1BZJWLGDwpqV1UJU1Tsud9GTMyfz4/xcXT7/8ZPQcVBTkO3h44LFGJu4UWxUZM+9qPiwMFfLCl1Jq1NWCgrTJTgRkc5pW5QQV56V4FrqZF/sIHfKapGazRZZJAUMrMFpSXEZvqs+3TCbKSEhyyiz5akwO2rKs/AIjM3w3RNgts6MR0KWmY+JiwEdqGslhcWm2Pea8XAHKnOxYUneDPraRVH26+y5hT1YsUmD/BNdHDDTXlBvLg55BgaRWcXtkvyFuAwAOUSxzFNLCbc8EHByCsDZAFHsNCev4gN5AAAAAElFTkSuQmCC","2323":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBg4ICAoKCgoKCgoKCgoKCgwKChIIChQGCA4KCAwKChAKDA4MChAKCg4MDBAKChIKChQKChAMDBQKChYKChYKCBAOCBIMDA4ODBAOCBIMDBYKChQMCBQMDBAODA4ODhYMChIODhQOChgMChYODBgMChYOChgOCBYODhQQDhQQDhgODBoODhISEBYQDhYQDhwOCBoOChoODhgQDBgQChYQEBoODhgQEBoQDB4MDhgQDBYQEA4UGBgQEBwQChgQEBoQEBQUEB4ODhQSEhYSEBgSChoQEBwQDhoSDiYMDAoYGg4WGCAODhYUEBQUFBIUFhoSEBwSEB4SCiQODCIQDhoUEB4QEBwUChwSDhoUDCAQEB4SECIQDhoUEhQWGBwUEBwSFCgODB4SEiISDBwUEBgWEiQSDh4WChIYHCISDg4aHhQYFiAUDhQYGigQDiIUEBoWFCAUEhoYFiIWDiYSEigSDg4cIhAcHCAYCh4YECwSDh4YFCoSDiIWEC4QDiQWChIcHiwSDhQcHh4YFiAaCCIYDBwaFioUDiYWDCgWECwUEAAmKCwUECoWECIaDBIgHCgYDi4UECYYDhQeJCwWECIcEjQSEC4WECQcDC4YDjAWDioaEBoeHigcDDIUEhggIiwaDjIWEC4YECYcGCYeDDAYDhgiJjAYEioeDC4aEjAaDjIYEhoiJjIaEjQYECwcEiocGhwiJCoeFi4cEi4eCDQaDiogDhokJiwgCDQcDiogEDYaEjIcEh4kJiogHDQeDiQiICAkJC4iDDIgEiQmEioiGjIiDiokFDAkDDAkCC4kEjAiECgmHC4kFiomEi4kECIoKDIkDjQiFi4mGDImDDImEDQmDCgoIjImFDAkJDgkEiQoKjQkGjYmEDIoEiYqLDAoIjQoDjYmFCYsKjIoGjQqEi4qJi4sHDYqDjIqGjYqEjQsFjQqJDYsHDosFi4uKjQsIjYuICwwMDYwIDgwIjYwKDgyKjI0NDo0LDY2Njw0LDw4KDw4MDo4OAAAAAEeGYjAAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAvdJREFUeJxjYIADN2sGfOB3YWUGnxAeBYXBu58+zBIswCVv0nrNPmTx5YdZyjjkM649u7RoxqItj7fYG2CRT269Flu2bMaK2qczjt/LskzAkM949GlOdVP1jIVvFjc1Hd9urxOGIj+t7VJs7+pJ1d1bj105d3jr1NqTkw3VNyPk99tfuxnsmz919sklxQHxPnn9h1cfuWlvaAKTfxt8cta744ubuu9vPxUXn5mZ6e10fFbHqzOGwRpg+bAlS68aJu3qbTruFBC/c2f58rWbGnMuVJetOjm5wdINqECq7urVefmLP127Gm+bmZ136snFOw/mXnr0pXrqqqcrswTFGOQDoxyvXp3albXb1CezecGOTe8//Hp+wdx3xrJao3dvOrkYGFzbPILqrq5bN2NeTvaUfQ8+Hzz07HRHR3XHo5cnT6ppsgAjodPZ3T1o9+MV6+Y4VSy48+PfidPdfcuWdee/fCQiogV0RDtQgaenZ8zrx7O33D1x4/6Z0vzu6fMvXT/wTkRR1QaowGCOubtjXri7w+7Xe2dUV18KCVk0O8lrxut3IjIqKn5ABfxABTk9T2LcHYGGzJjxZcbE2dsO+B7+JCIjomIKUsA72dzD4Whf7rk6C4uiN7d37Vqz7frLq19FRESMZspKAhWwpTo6BoXH5t7/9rHNwmL349u7Ju25+lNERlHxiqmsPFABs5K+pUV4bNTh869+fg+ycHj+59nG7yIiKioqSwVMuUGBzcycJqHpHpu79NmFc6Wx4RYOX/96iKgaqSjK9guww2KMRc44JjS4/2FodLSDhUWVmqjpeVNFxZkCbIhIZ4ssCo+tTAl39LYyLzGXOaG6VMVotyySAgbm9prU2HTPCT23zOeIiMgyie9+Ic6KmvLSCuOCYj13+5pvUOMEqhBgZGdABy52iUHuKeYTzTk54rT4saRuBgY/3aJQ8w3mHNKFzFjlgf5pKfGdYy7gehaHPAODwsGSLlGeabgMADlEu87DTA+3PBDw8grD2QDeszK6GeBRGAAAAABJRU5ErkJggg==","2349":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBgoGBg4ICAoKCgoKCgoKCgwKChIIChQGCAwKCg4KCA4KDBAKDA4MCg4MDBIKChAKCg4MDBQKCgwMDA4MChAMDBQKChYKCg4MChAMDBAOCBIMCBYKCggSCgwQDBAODBYMChAODhIOChIODBIODhgMChAQDhQODg4SCBIODhYMDBYODAQYCBIQDhIQDhgMChYOChgOCBYQDBgODggWDBgODBIQEBASCgwUDg4WCBwOCBYQEBgQChoOChYQDhgQDBgQChgQEBoODggYDhoQDB4MDhgQDggaDBgQEBQSEB4ODA4WChoQEBwQDhgSChoQEBoQEBoSDgoaDhQUEhwQEB4QCiYMDCAODhgSEhwSEB4SCBoSDiQODB4QEB4SDCIQDhYWDhgUEggcEhQWEBIaCiAQEBwUDh4SECIQDhoUEBwSEgYeEigODCISDBoUEh4WCCQSDiISDh4UEiAUDigQDgoeFBoYFCAUFCIWECYSEigSDiIWECAYCh4YECwSDgwgFioSDi4QDiIYCiQWCg4gEiIWECwSDiAaCCIYDCoUDiYWDCgWECwUEAgmEiwUECoWECIaCCgYDi4UEBweEAwkGiYYDiQaECwWEDQSEC4WECQcDC4YDjAWDioaEBggGCAeGCAcGCgcDDIUEiwaDjIWEC4YEBIkGCQcGCYeDDAYDjAYEioeDC4aEjAaDjIYEhYmGDIaEjQYECwcEiocGi4cEi4eCDQaDiogDhgmHDQcDiwgBiogEDYaEjIcEhYoHCogHDQeDiIkHhwoHC4iDCIoEDIgEioiGjIiDiokFDAkDDAkCC4kEjAiEC4kFiomEi4kEBwsHjIkDjQiFi4mGDQmDB4sIjImEDImFCgoIDAkJDgkEiIsIDQkGjYmEDAqFDQoDDAoIjQoEDYmFCAwICQuIjIoGjQqEiYuJi4sHDYqDjIqGjYqEjQsFjQqJDYsHDguFDAwIDQsIjYuICo0KjYwIDgwIjYwKDgyKi44Ljo0LDQ2Mjw4KDw4MDw4NgAAAAloARbAAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAuxJREFUeJxjYEAAfwa8oLi2RFAYn3z0nmcPiwRwyjt0XPeOXXb5YZEyDvmC688vLZ21dOvjrWHG2MzvuJ5ZvWrW6sZns07cK3LNwpAvePR5Tn17/awlb5e1t5/Y4W0WgyI/vflSZv+6yfW9245fOXdk24zGU9OsDZHkD4RdvxEfUTpj7qkVKfKmcikTj6w7dsPb2gEm/y761Jz3J5a19z7acTrd0sXDQ9fixJyu12etw4wgClasvOqcu6u//YS0pubu3WXLN2xoTbxQX7321LQWR1DYilZevbqodNnn61c15YJzgk8/uXjn6fxLD77Wz1j7bA0o4CTd032vXp3RU7THwjS5YfnOnR8+/n5xwTli1qpGu/dvW/gYGPQ6Q6Parm7cOGuRZc7U/Xe+HDr8/ExXV33Xg1enThlosDIweHV7BwZG7Xm8euM8n7Ll137+O3mmd8KqVb2lrx6Jy6gAHRECVBDkGZTx5vHcrXdP3rx/tqq0d+biS1cPvheX1dEHKpCc5+zr6xMX6Lnnzb5Z9fWXYmOXzs0Nn/UGKK+mBlLANc85KLXvRUagL9CQWbO+zpo0d/vBiCOfxWXF1WxBCtinOQd6Hp1Qcq7Nyany7e1du9Zvv/rq6jdxcXG72TJ8IAXZTlGBcZklj75/6rRx2vP49q7Je6/+EpdVVLxiKy0EVMAipWoSEJeZfuT8618/gpw8X/55vuWHuLiamtpKcVs2UFizsJgLaQSklax8fuFcVWacr+e3v6HiOnZqijITublgMcYqaJKRED/xYUJamq+TTZ2BhO15W0XF2eLsiEhnt6/IyKzNy/C1cnOudJY9abtSzW6PDJICBpaQ/OzMwqApfbec54mLyzBK73kpxoaa8sy9IuMyg/ZEOG824BSXYeZm4mJAB+pa2VFxec6TnDk5IlUwpUFAX7siwXmzM4eYFwtWeaB/kioj5jnz6i3AIc/AILKwskeCpxyXASCHKNT4aSnhlgcCdnZ+OBsAZQoyZiPKyJ0AAAAASUVORK5CYII=","2266":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBgoGBg4ICAoKCgoKCgoKCgwKChIIChQGCAwKCg4KCA4KDBAKCBAKDA4MCg4MDBIKCg4MDBQKChAKCgwMDA4MChAMDBQKChYKCg4MChAMDBAOCBIMCBYKChAMFBAODhAODBYMChIMDhAODhIOChIODBIKHBgMChIODhAQDhgMDBIQDhQODhIOFBIODhYMDBYODBIQDhIQDhgMChYOChgOCBgODBYQDBgODhgODBIQEBQQEBoODhwOCBgQChgQChQOHBQQGBISEhYQDhgQDBgQChgQEBoODhoOChoQDB4MDhgQDhgQEBQSEB4ODBoQEBwQDhYSFBgSChwQChoQEBoQEBYQGhoSDhQUEhwQECYMDCAODhgSEh4QCBwSEB4SCBoSDiQODB4QEB4SDCIQDhYUGBgUEhwUDBgUEiIQDiAQEB4SEBoWBBoUEBwSEiIQDhgUHCgODBwUECISDBoUEh4WCCQSDh4UDCISDh4UEiAUDhoWGBoUHigQDhoYFCAUFBwWFCIWECYSEigSDiIWECAYCh4YECwSDioSDi4QDiIYCiQWCiIWECwSDiAaCCIYDCoUDiYWDCgWECwUEBoaGh4YICwUECoWECQaCiAcCigYDi4UECAaFiYYDioYCiAaHiQaECwWECAaIjQSEC4WEDAWDiQcDC4YDioaEDAWDiAeGCAcGCgcDDIUEiwaDjIWECIcHC4YECYeDCYcGDAYDjAYEioeDC4aEjAaDjIYEjIaEjQYECwcEiocGi4cEi4eCDQaDiogDjQcDi4gAiogEDYaEjIcEiogHDQeDigiHi4iDDIgEioiGjIiDjIgEjAkDCwkFjAkCC4kEjAiEC4kFiomEi4kEDIkDjQiFi4mGDImDDImEDQmDDImFDYiGDgiFDAkJDgkEDQkGjYmEDgkFDQoDjAoIjIoFjYmEjYmGDIqGjQqEi4oKDIsEC4sHDYqDjIqGjYqEjQsFjQqJDYsHDQsIjYuIDYwIDgwIjYwKDgyKjo0LDw4KDw4MAAAABOR3v1AAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAu1JREFUeJxjYECAYAa8oKqtglcYn3zC0dfPKwVxyrv23/FPWnXzeaUqDvmyO29ubFi6Yf+r/SEW2Mzvv5PVsnXpts7XS889qfTKw5Ave/Z9fkdfx9L1nzf19Z075G+ViCK/sPtG1vSdczqmHDh76+rpA4s6L8yzM0WSPxFy515KTN2iVRe2ZCooK2TOP73zzD1/O1eY/JeECyu+ntvUN+XZoUsZNs5OTno251ZM/HjFLs4MomDL5tueRYen953T0dE5cqSmsLa2MPN6R8uOC/N63EBhK9Z0+/bauk3f79zWUXBOC7p0dMHixQtuPPvRsWjHi+2ggJPyKQ64fXvR5Mqj9jby6o5pjR9eLH573TZm6dZOz6+fe/gZGIwmRMX33t69e+laZ3nH8NrCjafeXJ44sWPisw8XLmjrsjIw+E3yDwuLP/py2+6Vc2vCpy2+ePHylBlbt06p+/BMQlYN6IhIoIKAgLCcTy+X7X98/v7TK811U5asu3H35FcJJUNjoAKplR5hAUHJYb5HPx1f2tFxIylpw7Ki6KWfvkrIaWiDFHABFeROfZsTFgA0ZOnSH0tnLzt4Mub0dwk5CQ17kAL2eR5hvqdnVF/sdXdv+vzg8OFdB+9+uP1TQkLCYbksP0hBvnt8WHJB9Ytf3ybYuB99+ejwnGO3/0jIKSndslcWAipgkda0DE0uyDh97eOf3xHuvm//vtn3W0JCQ0Njs4Q9GyisWVishXRDs6o3v7t+tTkrOcD3578oCUNPDSXZmdxcsBhjFTHPSU2Z+Tw1OzvA3abdRNL+mr2S0nIJdkSks7s05GS1leQEOHt7NHnKXTTcrOFwVBZJAQNLZGl+VnnErKkPbVdKSMgyyhx9L86GmvKs/WKTCyKOxtjuteWUkGXmZuJiQAda+vnxySUes205OWLVMKVBwNigIdVjrweHuB8LVnmgf9KbYlZ68BmtxiHPwCC6pmmyJE89LgNADlFsDdRXwS0PBOzsAnA2ACOLOPH+xetOAAAAAElFTkSuQmCC","2269":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBgoGBg4ICAoKCgoKCgoKCgwKChIIChQGCAwKCg4KCA4KDBAKCBAKDA4MCg4MDBIKCg4MDBQKChAKCgwMDA4MChAMDBQKChYKCg4MChAMDBAOCBIMCBYKChAMFBAODhAODBYMChIMDhAODhIOChIODBIKHBgMChIODhAQDhgMDBIQDhQODhIOFBIODhYMDBYODBIQDhIQDhgMChYOChgOCBgODBYQDBgODhgODBIQEBQQEBoODhwOCBgQChgQChQOHBQQGBISEhYQDhgQDBgQChgQEBoODhoOChoQDB4MDhgQDhgQEBQSEB4ODBoQEBwQDhYSFBgSChwQChoQEBoQEBYQGhoSDhQUEhwQECYMDCAODhgSEh4QCBwSEB4SCBoSDiQODB4QEB4SDCIQDhYUGBgUEhwUDBgUEiIQDiAQEB4SEBoWBBoUEBwSEiIQDhgUHCgODBwUECISDBoUEh4WCCQSDh4UDCISDh4UEiAUDhoWGBoUHigQDhoYFCAUFBwWFCIWECYSEigSDiIWECAYCh4YECwSDioSDi4QDiIYCiQWCiIWECwSDiAaCCIYDCoUDiYWDCgWECwUEBoaGh4YICwUECoWECQaCiAcCigYDi4UECAaFiYYDioYCiAaHiQaECwWECAaIjQSEC4WEDAWDiQcDC4YDioaEDAWDiAeGCAcGCgcDDIUEiwaDjIWECIcHC4YECYeDCYcGDAYDjAYEioeDC4aEjAaDjIYEjIaEjQYECwcEiocGi4cEi4eCDQaDiogDjQcDi4gAiogEDYaEjIcEiogHDQeDigiHi4iDDIgEioiGjIiDjIgEjAkDCwkFjAkCC4kEjAiEC4kFiomEi4kEDIkDjQiFi4mGDImDDImEDQmDDImFDYiGDgiFDAkJDgkEDQkGjYmEDgkFDQoDjAoIjIoFjYmEjYmGDIqGjQqEi4oKDIsEC4sHDYqDjIqGjYqEjQsFjQqJDYsHDQsIjYuIDYwIDgwIjYwKDgyKjo0LDw4KDw4MAAAABOR3v1AAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAu1JREFUeJxjYECAYAa8oKqtglcYn3zC0dfPKwVxyrv23/FPWnXzeaUqDvmyO29ubFi6Yf+r/SEW2Mzvv5PVsnXpts7XS889qfTKw5Ave/Z9fkdfx9L1nzf19Z075G+ViCK/sPtG1vSdczqmHDh76+rpA4s6L8yzM0WSPxFy515KTN2iVRe2ZCooK2TOP73zzD1/O1eY/JeECyu+ntvUN+XZoUsZNs5OTno251ZM/HjFLs4MomDL5tueRYen953T0dE5cqSmsLa2MPN6R8uOC/N63EBhK9Z0+/bauk3f79zWUXBOC7p0dMHixQtuPPvRsWjHi+2ggJPyKQ64fXvR5Mqj9jby6o5pjR9eLH573TZm6dZOz6+fe/gZGIwmRMX33t69e+laZ3nH8NrCjafeXJ44sWPisw8XLmjrsjIw+E3yDwuLP/py2+6Vc2vCpy2+ePHylBlbt06p+/BMQlYN6IhIoIKAgLCcTy+X7X98/v7TK811U5asu3H35FcJJUNjoAKplR5hAUHJYb5HPx1f2tFxIylpw7Ki6KWfvkrIaWiDFHABFeROfZsTFgA0ZOnSH0tnLzt4Mub0dwk5CQ17kAL2eR5hvqdnVF/sdXdv+vzg8OFdB+9+uP1TQkLCYbksP0hBvnt8WHJB9Ytf3ybYuB99+ejwnGO3/0jIKSndslcWAipgkda0DE0uyDh97eOf3xHuvm//vtn3W0JCQ0Njs4Q9GyisWVishXRDs6o3v7t+tTkrOcD3578oCUNPDSXZmdxcsBhjFTHPSU2Z+Tw1OzvA3abdRNL+mr2S0nIJdkSks7s05GS1leQEOHt7NHnKXTTcrOFwVBZJAQNLZGl+VnnErKkPbVdKSMgyyhx9L86GmvKs/WKTCyKOxtjuteWUkGXmZuJiQAda+vnxySUes205OWLVMKVBwNigIdVjrweHuB8LVnmgf9KbYlZ68BmtxiHPwCC6pmmyJE89LgNADlFsDdRXwS0PBOzsAnA2ACOLOPH+xetOAAAAAElFTkSuQmCC","2268":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBgoGBg4ICAoKCgoKCgoKCgwKChIIChQGCAwKCg4KCA4KDBAKCBAKDA4MCg4MDBIKCg4MDBQKChAKCgwMDA4MChAMDBQKChYKCg4MChAMDBAOCBIMCBYKChAMFBAODhAODBYMChIMDhAODhIOChIODBIKHBgMChIODhAQDhgMDBIQDhQODhIOFBIODhYMDBYODBIQDhIQDhgMChYOChgOCBgODBYQDBgODhgODBIQEBQQEBoODhwOCBgQChgQChQOHBQQGBISEhYQDhgQDBgQChgQEBoODhoOChoQDB4MDhgQDhgQEBQSEB4ODBoQEBwQDhYSFBgSChwQChoQEBoQEBYQGhoSDhQUEhwQECYMDCAODhgSEh4QCBwSEB4SCBoSDiQODB4QEB4SDCIQDhYUGBgUEhwUDBgUEiIQDiAQEB4SEBoWBBoUEBwSEiIQDhgUHCgODBwUECISDBoUEh4WCCQSDh4UDCISDh4UEiAUDhoWGBoUHigQDhoYFCAUFBwWFCIWECYSEigSDiIWECAYCh4YECwSDioSDi4QDiIYCiQWCiIWECwSDiAaCCIYDCoUDiYWDCgWECwUEBoaGh4YICwUECoWECQaCiAcCigYDi4UECAaFiYYDioYCiAaHiQaECwWECAaIjQSEC4WEDAWDiQcDC4YDioaEDAWDiAeGCAcGCgcDDIUEiwaDjIWECIcHC4YECYeDCYcGDAYDjAYEioeDC4aEjAaDjIYEjIaEjQYECwcEiocGi4cEi4eCDQaDiogDjQcDi4gAiogEDYaEjIcEiogHDQeDigiHi4iDDIgEioiGjIiDjIgEjAkDCwkFjAkCC4kEjAiEC4kFiomEi4kEDIkDjQiFi4mGDImDDImEDQmDDImFDYiGDgiFDAkJDgkEDQkGjYmEDgkFDQoDjAoIjIoFjYmEjYmGDIqGjQqEi4oKDIsEC4sHDYqDjIqGjYqEjQsFjQqJDYsHDQsIjYuIDYwIDgwIjYwKDgyKjo0LDw4KDw4MAAAABOR3v1AAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAu1JREFUeJxjYECAYAa8oKqtglcYn3zC0dfPKwVxyrv23/FPWnXzeaUqDvmyO29ubFi6Yf+r/SEW2Mzvv5PVsnXpts7XS889qfTKw5Ave/Z9fkdfx9L1nzf19Z075G+ViCK/sPtG1vSdczqmHDh76+rpA4s6L8yzM0WSPxFy515KTN2iVRe2ZCooK2TOP73zzD1/O1eY/JeECyu+ntvUN+XZoUsZNs5OTno251ZM/HjFLs4MomDL5tueRYen953T0dE5cqSmsLa2MPN6R8uOC/N63EBhK9Z0+/bauk3f79zWUXBOC7p0dMHixQtuPPvRsWjHi+2ggJPyKQ64fXvR5Mqj9jby6o5pjR9eLH573TZm6dZOz6+fe/gZGIwmRMX33t69e+laZ3nH8NrCjafeXJ44sWPisw8XLmjrsjIw+E3yDwuLP/py2+6Vc2vCpy2+ePHylBlbt06p+/BMQlYN6IhIoIKAgLCcTy+X7X98/v7TK811U5asu3H35FcJJUNjoAKplR5hAUHJYb5HPx1f2tFxIylpw7Ki6KWfvkrIaWiDFHABFeROfZsTFgA0ZOnSH0tnLzt4Mub0dwk5CQ17kAL2eR5hvqdnVF/sdXdv+vzg8OFdB+9+uP1TQkLCYbksP0hBvnt8WHJB9Ytf3ybYuB99+ejwnGO3/0jIKSndslcWAipgkda0DE0uyDh97eOf3xHuvm//vtn3W0JCQ0Njs4Q9GyisWVishXRDs6o3v7t+tTkrOcD3578oCUNPDSXZmdxcsBhjFTHPSU2Z+Tw1OzvA3abdRNL+mr2S0nIJdkSks7s05GS1leQEOHt7NHnKXTTcrOFwVBZJAQNLZGl+VnnErKkPbVdKSMgyyhx9L86GmvKs/WKTCyKOxtjuteWUkGXmZuJiQAda+vnxySUes205OWLVMKVBwNigIdVjrweHuB8LVnmgf9KbYlZ68BmtxiHPwCC6pmmyJE89LgNADlFsDdRXwS0PBOzsAnA2ACOLOPH+xetOAAAAAElFTkSuQmCC","2267":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBgoGBg4ICAoKCgoKCgoKCgwKChIIChQGCAwKCg4KCA4KDBAKCBAKDA4MCg4MDBIKCg4MDBQKChAKCgwMDA4MChAMDBQKChYKCg4MChAMDBAOCBIMCBYKChAMFBAODhAODBYMChIMDhAODhIOChIODBIKHBgMChIODhAQDhgMDBIQDhQODhIOFBIODhYMDBYODBIQDhIQDhgMChYOChgOCBgODBYQDBgODhgODBIQEBQQEBoODhwOCBgQChgQChQOHBQQGBISEhYQDhgQDBgQChgQEBoODhoOChoQDB4MDhgQDhgQEBQSEB4ODBoQEBwQDhYSFBgSChwQChoQEBoQEBYQGhoSDhQUEhwQECYMDCAODhgSEh4QCBwSEB4SCBoSDiQODB4QEB4SDCIQDhYUGBgUEhwUDBgUEiIQDiAQEB4SEBoWBBoUEBwSEiIQDhgUHCgODBwUECISDBoUEh4WCCQSDh4UDCISDh4UEiAUDhoWGBoUHigQDhoYFCAUFBwWFCIWECYSEigSDiIWECAYCh4YECwSDioSDi4QDiIYCiQWCiIWECwSDiAaCCIYDCoUDiYWDCgWECwUEBoaGh4YICwUECoWECQaCiAcCigYDi4UECAaFiYYDioYCiAaHiQaECwWECAaIjQSEC4WEDAWDiQcDC4YDioaEDAWDiAeGCAcGCgcDDIUEiwaDjIWECIcHC4YECYeDCYcGDAYDjAYEioeDC4aEjAaDjIYEjIaEjQYECwcEiocGi4cEi4eCDQaDiogDjQcDi4gAiogEDYaEjIcEiogHDQeDigiHi4iDDIgEioiGjIiDjIgEjAkDCwkFjAkCC4kEjAiEC4kFiomEi4kEDIkDjQiFi4mGDImDDImEDQmDDImFDYiGDgiFDAkJDgkEDQkGjYmEDgkFDQoDjAoIjIoFjYmEjYmGDIqGjQqEi4oKDIsEC4sHDYqDjIqGjYqEjQsFjQqJDYsHDQsIjYuIDYwIDgwIjYwKDgyKjo0LDw4KDw4MAAAABOR3v1AAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAu1JREFUeJxjYECAYAa8oKqtglcYn3zC0dfPKwVxyrv23/FPWnXzeaUqDvmyO29ubFi6Yf+r/SEW2Mzvv5PVsnXpts7XS889qfTKw5Ave/Z9fkdfx9L1nzf19Z075G+ViCK/sPtG1vSdczqmHDh76+rpA4s6L8yzM0WSPxFy515KTN2iVRe2ZCooK2TOP73zzD1/O1eY/JeECyu+ntvUN+XZoUsZNs5OTno251ZM/HjFLs4MomDL5tueRYen953T0dE5cqSmsLa2MPN6R8uOC/N63EBhK9Z0+/bauk3f79zWUXBOC7p0dMHixQtuPPvRsWjHi+2ggJPyKQ64fXvR5Mqj9jby6o5pjR9eLH573TZm6dZOz6+fe/gZGIwmRMX33t69e+laZ3nH8NrCjafeXJ44sWPisw8XLmjrsjIw+E3yDwuLP/py2+6Vc2vCpy2+ePHylBlbt06p+/BMQlYN6IhIoIKAgLCcTy+X7X98/v7TK811U5asu3H35FcJJUNjoAKplR5hAUHJYb5HPx1f2tFxIylpw7Ki6KWfvkrIaWiDFHABFeROfZsTFgA0ZOnSH0tnLzt4Mub0dwk5CQ17kAL2eR5hvqdnVF/sdXdv+vzg8OFdB+9+uP1TQkLCYbksP0hBvnt8WHJB9Ytf3ybYuB99+ejwnGO3/0jIKSndslcWAipgkda0DE0uyDh97eOf3xHuvm//vtn3W0JCQ0Njs4Q9GyisWVishXRDs6o3v7t+tTkrOcD3578oCUNPDSXZmdxcsBhjFTHPSU2Z+Tw1OzvA3abdRNL+mr2S0nIJdkSks7s05GS1leQEOHt7NHnKXTTcrOFwVBZJAQNLZGl+VnnErKkPbVdKSMgyyhx9L86GmvKs/WKTCyKOxtjuteWUkGXmZuJiQAda+vnxySUes205OWLVMKVBwNigIdVjrweHuB8LVnmgf9KbYlZ68BmtxiHPwCC6pmmyJE89LgNADlFsDdRXwS0PBOzsAnA2ACOLOPH+xetOAAAAAElFTkSuQmCC","2354":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAMAAABEpIrGAAADAFBMVEUAAAAoGBgoGBg4ICAoKCgoKCgoKCgwKChIIChQGCAwKCg4KCA4KDBAKCBAKDA4MCg4MDBIKCg4MDBQKChAKCgwMDA4MChAMDBQKChYKCg4MChAMDBAOCBIMCBYKChAMFBAODhAODBYMChIMDhAODhIOChIODBIKHBgMChIODhAQDhgMDBIQDhQODhIOFBIODhYMDBYODBIQDhIQDhgMChYOChgOCBgODBYQDBgODhgODBIQEBQQEBoODhwOCBgQChgQChQOHBQQGBISEhYQDhgQDBgQChgQEBoODhoOChoQDB4MDhgQDhgQEBQSEB4ODBoQEBwQDhYSFBgSChwQChoQEBoQEBYQGhoSDhQUEhwQECYMDCAODhgSEh4QCBwSEB4SCBoSDiQODB4QEB4SDCIQDhYUGBgUEhwUDBgUEiIQDiAQEB4SEBoWBBoUEBwSEiIQDhgUHCgODBwUECISDBoUEh4WCCQSDh4UDCISDh4UEiAUDhoWGBoUHigQDhoYFCAUFBwWFCIWECYSEigSDiIWECAYCh4YECwSDioSDi4QDiIYCiQWCiIWECwSDiAaCCIYDCoUDiYWDCgWECwUEBoaGh4YICwUECoWECQaCiAcCigYDi4UECAaFiYYDioYCiAaHiQaECwWECAaIjQSEC4WEDAWDiQcDC4YDioaEDAWDiAeGCAcGCgcDDIUEiwaDjIWECIcHC4YECYeDCYcGDAYDjAYEioeDC4aEjAaDjIYEjIaEjQYECwcEiocGi4cEi4eCDQaDiogDjQcDi4gAiogEDYaEjIcEiogHDQeDigiHi4iDDIgEioiGjIiDjIgEjAkDCwkFjAkCC4kEjAiEC4kFiomEi4kEDIkDjQiFi4mGDImDDImEDQmDDImFDYiGDgiFDAkJDgkEDQkGjYmEDgkFDQoDjAoIjIoFjYmEjYmGDIqGjQqEi4oKDIsEC4sHDYqDjIqGjYqEjQsFjQqJDYsHDQsIjYuIDYwIDgwIjYwKDgyKjo0LDw4KDw4MAAAABOR3v1AAABAHRSTlMA//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8AJ5UbsQAAAu1JREFUeJxjYECAYAa8oKqtglcYn3zC0dfPKwVxyrv23/FPWnXzeaUqDvmyO29ubFi6Yf+r/SEW2Mzvv5PVsnXpts7XS889qfTKw5Ave/Z9fkdfx9L1nzf19Z075G+ViCK/sPtG1vSdczqmHDh76+rpA4s6L8yzM0WSPxFy515KTN2iVRe2ZCooK2TOP73zzD1/O1eY/JeECyu+ntvUN+XZoUsZNs5OTno251ZM/HjFLs4MomDL5tueRYen953T0dE5cqSmsLa2MPN6R8uOC/N63EBhK9Z0+/bauk3f79zWUXBOC7p0dMHixQtuPPvRsWjHi+2ggJPyKQ64fXvR5Mqj9jby6o5pjR9eLH573TZm6dZOz6+fe/gZGIwmRMX33t69e+laZ3nH8NrCjafeXJ44sWPisw8XLmjrsjIw+E3yDwuLP/py2+6Vc2vCpy2+ePHylBlbt06p+/BMQlYN6IhIoIKAgLCcTy+X7X98/v7TK811U5asu3H35FcJJUNjoAKplR5hAUHJYb5HPx1f2tFxIylpw7Ki6KWfvkrIaWiDFHABFeROfZsTFgA0ZOnSH0tnLzt4Mub0dwk5CQ17kAL2eR5hvqdnVF/sdXdv+vzg8OFdB+9+uP1TQkLCYbksP0hBvnt8WHJB9Ytf3ybYuB99+ejwnGO3/0jIKSndslcWAipgkda0DE0uyDh97eOf3xHuvm//vtn3W0JCQ0Njs4Q9GyisWVishXRDs6o3v7t+tTkrOcD3578oCUNPDSXZmdxcsBhjFTHPSU2Z+Tw1OzvA3abdRNL+mr2S0nIJdkSks7s05GS1leQEOHt7NHnKXTTcrOFwVBZJAQNLZGl+VnnErKkPbVdKSMgyyhx9L86GmvKs/WKTCyKOxtjuteWUkGXmZuJiQAda+vnxySUes205OWLVMKVBwNigIdVjrweHuB8LVnmgf9KbYlZ68BmtxiHPwCC6pmmyJE89LgNADlFsDdRXwS0PBOzsAnA2ACOLOPH+xetOAAAAAElFTkSuQmCC"}</script>
+<script id="skill-cap-data" type="application/json">[null,[0,6,6,5,5,5,5,5,5,4,4,4,3],[0,9,9,7,7,7,7,7,7,6,6,6,5],[0,12,12,10,10,10,10,10,10,9,9,8,7],[0,15,15,13,13,13,13,13,13,12,11,10,9],[0,18,18,16,16,16,16,16,16,14,14,13,11],[0,21,21,19,19,19,19,19,19,17,16,15,13],[0,24,24,22,22,22,21,21,21,20,19,17,15],[0,27,27,25,25,25,24,24,24,22,21,20,17],[0,30,30,28,28,28,27,27,27,25,24,22,19],[0,33,33,31,31,31,30,30,30,28,26,24,21],[0,36,36,34,34,34,33,33,33,31,29,27,23],[0,39,39,36,36,36,35,35,35,33,31,29,25],[0,42,42,39,39,39,38,38,38,36,34,31,27],[0,45,45,42,42,42,41,41,41,39,36,33,29],[0,48,48,45,45,45,44,44,44,41,39,36,31],[0,51,51,48,48,48,47,47,47,44,41,38,33],[0,54,54,51,51,51,49,49,49,47,44,40,35],[0,57,57,54,54,54,52,52,52,49,46,43,37],[0,60,60,57,57,57,55,55,55,52,49,45,39],[0,63,63,60,60,60,58,58,58,55,51,47,41],[0,66,66,63,63,63,61,61,61,58,54,50,43],[0,69,69,65,65,65,63,63,63,60,56,52,45],[0,72,72,68,68,68,66,66,66,63,59,54,47],[0,75,75,71,71,71,69,69,69,66,61,56,49],[0,78,78,74,74,74,72,72,72,68,64,59,51],[0,81,81,77,77,77,75,75,75,71,66,61,53],[0,84,84,80,80,80,77,77,77,74,69,63,55],[0,87,87,83,83,83,80,80,80,76,71,66,57],[0,90,90,86,86,86,83,83,83,79,74,68,59],[0,93,93,89,89,89,86,86,86,82,76,70,61],[0,96,96,92,92,92,89,89,89,85,79,73,63],[0,99,99,94,94,94,91,91,91,87,81,75,65],[0,102,102,97,97,97,94,94,94,90,84,77,67],[0,105,105,100,100,100,97,97,97,93,86,79,69],[0,108,108,103,103,103,100,100,100,95,89,82,71],[0,111,111,106,106,106,103,103,103,98,91,84,73],[0,114,114,109,109,109,105,105,105,101,94,86,75],[0,117,117,112,112,112,108,108,108,103,96,89,77],[0,120,120,115,115,115,111,111,111,106,99,91,79],[0,123,123,118,118,118,114,114,114,109,101,93,81],[0,126,126,121,121,121,117,117,117,112,104,96,83],[0,129,129,123,123,123,119,119,119,114,106,98,85],[0,132,132,126,126,126,122,122,122,117,109,100,87],[0,135,135,129,129,129,125,125,125,120,111,102,89],[0,138,138,132,132,132,128,128,128,122,114,105,91],[0,141,141,135,135,135,131,131,131,125,116,107,93],[0,144,144,138,138,138,133,133,133,128,119,109,95],[0,147,147,141,141,141,136,136,136,130,121,112,97],[0,150,150,144,144,144,139,139,139,133,124,114,99],[0,153,153,147,147,147,142,142,142,136,126,116,101],[0,158,158,151,151,151,146,146,146,140,130,120,105],[0,163,163,156,156,156,151,151,151,145,135,124,109],[0,168,168,161,161,161,156,156,156,150,139,128,113],[0,173,173,166,166,166,161,161,161,154,144,133,117],[0,178,178,171,171,171,166,166,166,159,148,137,121],[0,183,183,176,176,176,170,170,170,164,153,141,125],[0,188,188,181,181,181,175,175,175,168,157,146,129],[0,193,193,186,186,186,180,180,180,173,162,150,133],[0,198,198,191,191,191,185,185,185,178,166,154,137],[0,203,203,196,196,196,190,190,190,183,171,159,141],[0,207,207,199,199,198,192,192,192,184,172,161,143],[0,212,211,203,202,201,195,194,194,186,174,163,145],[0,217,215,207,205,204,197,196,196,188,176,165,147],[0,222,219,210,208,206,200,199,198,190,178,167,149],[0,227,223,214,212,209,202,201,200,192,180,169,151],[0,232,227,218,215,212,205,203,202,194,182,171,153],[0,236,231,221,218,214,207,205,204,195,184,173,155],[0,241,235,225,221,217,210,208,206,197,186,175,157],[0,246,239,229,225,220,212,210,208,199,188,177,159],[0,251,244,233,228,223,215,212,210,201,190,179,161],[0,256,249,237,232,226,218,214,212,202,192,181,163],[0,261,254,242,236,229,221,217,214,204,194,183,165],[0,266,259,246,241,233,224,219,216,206,196,185,167],[0,271,264,251,245,236,227,222,218,208,198,187,169],[0,276,269,256,250,240,230,225,220,210,200,189,171]]</script>
+<script>
+"use strict";
+const records = JSON.parse(document.getElementById("sql-data").textContent);
+const maneuverIcons = JSON.parse(document.getElementById("maneuver-icon-data").textContent);
+const attachmentIcons = JSON.parse(document.getElementById("attachment-icon-data").textContent);
+const skillCaps = JSON.parse(document.getElementById("skill-cap-data").textContent);
+const heads = ["Harlequin", "Valoredge", "Sharpshot", "Stormwaker", "Soulsoother", "Spiritreaver"];
+const frames = ["Harlequin", "Valoredge", "Sharpshot", "Stormwaker"];
+const partChoices = { head: heads, frame: frames };
+// Keep the original preset indices for saved attachments.
+const presets = [
+  { name: "Harlequin", frame: 0, head: 0 }, { name: "Valoredge", frame: 1, head: 1 },
+  { name: "Sharpshot", frame: 2, head: 2 }, { name: "Stormwaker", frame: 3, head: 3 },
+  { name: heads[5], frame: 3, head: 5 }, { name: heads[4], frame: 3, head: 4 },
+];
+for (const [frame, frameName] of frames.entries()) {
+  for (const [head, headName] of heads.entries()) {
+    if (!presets.some(preset => preset.frame === frame && preset.head === head)) {
+      presets.push({ name: headName + " / " + frameName, frame, head });
+    }
+  }
+}
+let selectedPreset = 4;
+// Phoenix pre-Abyssea head bonuses and frame bases. Rank 1 is A+.
+const baseRanks = [{ meleeSkill: 5, rangedSkill: 5, skill: 5 }, { meleeSkill: 3 },
+  { meleeSkill: 6, rangedSkill: 3 }, { meleeSkill: 6, skill: 3 }];
+const headBonuses = [{}, { meleeSkill: -1 }, { rangedSkill: -1 }, { skill: -1 }, { skill: -2 }, { skill: -2 }];
+const skillInputs = ["skill", "meleeSkill", "rangedSkill"];
+const profileKey = "phoenix-automaton-explorer-profile-v1";
+let profile = { level: 75, override: {}, attachments: {} };
+try {
+  const saved = JSON.parse(localStorage.getItem(profileKey) || "null");
+  if (Number.isInteger(saved?.level) && saved.level >= 1 && saved.level <= 75) profile.level = saved.level;
+  if (saved?.override && typeof saved.override === "object") profile.override = saved.override;
+  if (saved?.attachments && typeof saved.attachments === "object") profile.attachments = saved.attachments;
+} catch { /* Local file storage can be disabled. */ }
+
+function saveProfile() {
+  try { localStorage.setItem(profileKey, JSON.stringify(profile)); }
+  catch { /* The current session still keeps the settings. */ }
+}
+
+function automaticSkill(level, frame, head, key) {
+  const rank = (baseRanks[frame][key] || 0) + (headBonuses[head][key] || 0);
+  return skillCaps[level][rank < 0 ? 13 + rank : rank];
+}
+
+function skillOverrideKey(frame, head, key) {
+  return frame + ":" + head + ":" + key;
+}
+
+function effectiveSkill(level, frame, head, key) {
+  const override = profile.override[skillOverrideKey(frame, head, key)];
+  return Number.isInteger(override) && override >= 0 && override <= 998 ? override :
+    automaticSkill(level, frame, head, key);
+}
+const elements = ["Fire", "Ice", "Wind", "Earth", "Thunder", "Water", "Light", "Dark"];
+const colors = ["#f58e7a", "#8bd5f7", "#81e0a4", "#e7b589", "#c5a9f6", "#85b8ff", "#eed887", "#d0b1ed"];
+// Inventory IDs, with modifier values for 0–3 matching maneuvers in the era profile.
+const spellAttachments = [
+  [2244, "Scanner", 1, {scan: [0,1,1,1]}],
+  [2264, "Damage Gauge", 6, {threshold: [50,75,80,90], cureDelay: [3,3,3,3]}],
+  [2242, "Mana Booster", 1, {globalDelay: [-2,-4,-6,-8]}],
+  [2327, "Mana Channeler", 5, {mab: [10,15,25,35], globalDelay: [3,6,9,12]}, true],
+  [2243, "Loudspeaker", 1, {mab: [5,10,15,20]}, true],
+  [2245, "Loudspeaker II", 1, {mab: [10,15,20,25]}, true],
+  [2348, "Tranquilizer", 1, {macc: [10,30,40,50]}, true],
+  [2410, "Ice Maker", 1, {iceBonus: [0,20,40,60]}, true],
+  [2353, "Optic Fiber", 6, {fiber: [10,20,25,30]}],
+  [2323, "Tactical Processor", 1, {actionDelay: [50,70,85,115]}],
+  [2349, "Turbo Charger", 2, {gearHaste: [500,1500,2000,2500]}, true],
+  [2266, "Mana Tank", 7, {refresh: [0,1,2,3]}, true],
+  [2269, "Mana Tank II", 7, {refresh: [0,2,3,4]}, true],
+  [2268, "Mana Conserver", 7, {conserveMP: [15,30,45,60]}, true],
+  [2267, "Mana Converter", 7, {convert: [0,40,60,70]}],
+  [2354, "Economizer", 7, {economizer: [0,40,50,60]}],
+];
+const attachmentById = new Map(spellAttachments.map(attachment => [attachment[0], attachment]));
+const attachmentImpact = {
+  scan: ["Elemental spell order", "elemental"],
+  threshold: ["Cure target selection", "heal"],
+  cureDelay: ["Cure timer", "heal"],
+  globalDelay: ["Global spell timer", "spell"],
+  mab: ["Elemental spell damage", "elemental"],
+  iceBonus: ["Elemental spell damage", "elemental"],
+  macc: ["Offensive spell accuracy", "elemental", "enfeeble", "siphon"],
+  actionDelay: ["Automaton action checks, including TP moves", "spell", "tp"],
+  gearHaste: ["Spell recast", "spell"],
+  refresh: ["MP available for spells", "spell"],
+  conserveMP: ["MP spent on spells", "spell"],
+  convert: ["HP and MP recovery", "spell"],
+  economizer: ["MP recovery", "spell"],
+};
+
+function attachmentIds(presetIndex = selectedPreset) {
+  const saved = profile.attachments[presetIndex];
+  return Array.isArray(saved) ? [...new Set(saved.filter(id => attachmentById.has(id)))] : [];
+}
+
+function attachmentValues(attachment, maneuvers, fiber) {
+  const [, , element, effects, boosted] = attachment;
+  return Object.fromEntries(Object.entries(effects).map(([name, values]) => [name,
+    Math.floor(values[maneuvers[element]] * (boosted ? 1 + fiber / 100 : 1))]));
+}
+
+function attachmentEffects(ids, maneuvers) {
+  const fiber = ids.includes(2353) ? attachmentValues(attachmentById.get(2353), maneuvers, 0).fiber : 0;
+  const result = {};
+  for (const id of ids) {
+    for (const [name, value] of Object.entries(attachmentValues(attachmentById.get(id), maneuvers, fiber))) {
+      result[name] = (result[name] || 0) + value;
+    }
+  }
+  return result;
+}
+
+function healThreshold(state) {
+  return state.attachment?.threshold || (state.healOverride > 0 ? state.healOverride : [30,40,50,75][state.m[6]]);
+}
+
+function branchSeconds(state, branch) {
+  const seconds = cooldowns[state.head][branch];
+  if (branch === "global") return seconds + (state.attachment?.globalDelay || 0);
+  if (branch === "heal" && seconds) return seconds - (state.attachment?.cureDelay || 0);
+  return seconds;
+}
+
+function withAttachments(state, ids) {
+  const attachment = castingFrame(state.frame) ? attachmentEffects(ids, state.m) : {};
+  return { ...state, attachment, scanner: !!attachment.scan };
+}
+
+function attachmentLabel(values, maneuvers) {
+  const parts = [];
+  if (values.scan) parts.push("Uses target resistance ranks");
+  if (values.threshold) parts.push("Owner cure at ≤" + values.threshold + "% HP");
+  if (values.cureDelay) parts.push("Cure timer −" + values.cureDelay + "s");
+  if (values.globalDelay) parts.push("Global magic timer " + (values.globalDelay < 0 ? "−" : "+") + Math.abs(values.globalDelay) + "s");
+  if (values.mab) parts.push("Magic attack +" + values.mab);
+  if (values.macc) parts.push("Magic accuracy +" + values.macc);
+  if (values.iceBonus !== undefined) parts.push(values.iceBonus ?
+    "Magic attack term ×" + (1 + values.iceBonus / 100).toFixed(2) + ". Elemental casts consume all Ice." : "Needs Ice for the elemental damage bonus");
+  if (values.fiber) parts.push("Supported attachment effects +" + values.fiber + "%");
+  if (values.actionDelay) parts.push("Checks actions every " + (3 - values.actionDelay / 100).toFixed(2) + "s. Overload threshold −5.");
+  if (values.gearHaste) parts.push(Math.min(2500, values.gearHaste) / 100 + "% gear haste toward spell recast");
+  if (values.refresh !== undefined) parts.push("Refresh " + values.refresh + " MP per tick");
+  if (values.conserveMP) parts.push(values.conserveMP + "% Conserve MP proc rate");
+  if (values.convert !== undefined) parts.push(values.convert ?
+    "At ≤" + values.convert + "% MP, converts half current HP into 30s of Refresh when ready" : "Needs Dark for MP recovery");
+  if (values.economizer !== undefined) parts.push(values.economizer ? "At ≤" + values.economizer +
+    "% MP, recovers " + 20 * maneuvers[7] + "% max MP and consumes Dark when ready" : "Needs Dark for MP recovery");
+  return parts.join(" · ");
+}
+const categories = { heal: "Cure", status: "Cleanse", elemental: "Elemental", enfeeble: "Enfeeble", siphon: "Drain / Aspir" };
+const cooldowns = [
+  { global: 30, heal: 20, enfeeble: 20 },
+  { global: 45, heal: 30 },
+  { global: 45, heal: 30, enfeeble: 30 },
+  { global: 25, heal: 15, enfeeble: 30, elemental: 30 },
+  { global: 25, heal: 15, enfeeble: 30, status: 15 },
+  { global: 25, enfeeble: 45, elemental: 15 },
+];
+const cureThreshold = [0, 0, 120, 190, 350, 600];
+const statusNames = { 1: "Sleep / Sleep II / Lullaby", 14: "Poison", 15: "Paralysis", 16: "Blindness", 17: "Silence", 18: "Petrification", 19: "Disease / Plague", 20: "Curse I / Curse II / Bane" };
+const effects = { 23: "Dia", 24: "Dia", 56: "Slow", 58: "Paralysis", 59: "Silence", 220: "Poison", 230: "Bio", 231: "Bio", 254: "Blindness", 270: "INT Down" };
+const immunityEffects = new Set([56, 58, 59, 220, 254]);
+const enfeebleElement = { 23: 6, 24: 6, 56: 3, 58: 1, 59: 2, 220: 5, 230: 7, 231: 7, 254: 7 };
+const casterMoves = [[1943, "Slapstick", 0, 4], [2067, "Knockout", 145, 2]];
+const frameMoves = [
+  casterMoves,
+  [[1940, "Chimera Ripper", 0, 0], [1941, "String Clipper", 0, 4], [2065, "Cannibal Blade", 150, 7]],
+  [[1942, "Arcuballista", 0, 0], [2066, "Daze", 150, 4]],
+  casterMoves,
+];
+const normalEnfeebles = [231, 24, 230, 23, 220, 59, 56, 254, 58];
+const healerEnfeebles = [56, 220, 254, 231, 24, 230, 23, 59, 58];
+const spiritEnfeebles = [270, 254, 231, 24, 230, 23, 220, 59, 56, 58];
+const elementalOrder = [4, 1, 0, 2, 5, 3];
+const headNames = mask => heads.filter((_, i) => mask & (1 << i));
+const castingFrame = frame => frame === 0 || frame === 3;
+const combos = [];
+function appendCombinations(remaining, first, indexes) {
+  if (!remaining) { combos.push(indexes); return; }
+  for (let i = first; i < elements.length; i++) appendCombinations(remaining - 1, i, [...indexes, i]);
+}
+for (let size = 0; size <= 3; size++) appendCombinations(size, 0, []);
+const comboLabel = combo => combo.length ? [...new Set(combo)].map(i => {
+  const count = combo.filter(element => element === i).length;
+  return elements[i] + (count > 1 ? " ×" + count : "");
+}).join(" + ") : "No maneuvers";
+
+function branchesFor(state) {
+  if (!castingFrame(state.frame)) return [];
+  const ice = state.m[1], light = state.m[6], dark = state.m[7];
+  const heal = { key: "heal", detail: light ? "Light promotes cures. Target selection still applies." : "Cure a target below the HP threshold." };
+  const enfeeble = { key: "enfeeble", detail: "Promoted spells first, then default enfeebles. Existing effects and immunities can skip candidates." };
+  const nuke = { key: "elemental", detail: ice ? "Ice promotes the elemental branch. Check the allowed tier and family order." : "Try the allowed elemental tiers from highest to lowest." };
+  switch (state.head) {
+    case 1: return [heal];
+    case 0:
+    case 2: return light ? [heal, enfeeble] : [enfeeble, heal];
+    case 3: {
+      const lowHP = state.enemyPercent <= 30 && state.enemyHP <= 300;
+      return [...(lowHP ? [{...nuke, detail: "Enemy at ≤30% and ≤300 HP. Try finishing with elemental magic first."}] : []),
+        ...(light ? [heal] : []), ...(!lowHP && ice ? [nuke] : []), enfeeble,
+        ...(!light ? [heal] : []), ...(!lowHP && !ice ? [nuke] : [])];
+    }
+    case 4: return [...(light ? [heal] : []), { key: "status", detail: state.m[5] ?
+        "Check owner, then automaton, then party members with Water." : "Check owner, then automaton. Individual spells depend on their active effects." },
+      ...(!light ? [heal] : []), enfeeble];
+    case 5: return [...(ice ? [nuke] : []),
+      ...(dark || state.petHP < 75 || state.petMP < 75 ? [{...enfeeble,
+        detail: dark ? "Try eligible Aspir or Drain, then promoted enfeebles, then defaults." : "Low automaton HP or MP opens this branch for Drain or Aspir; enfeebles still need Dark."}] : []),
+      ...(!ice ? [nuke] : [])];
+    default: return [];
+  }
+}
+
+function maxNukeTier(state) {
+  if (state.mpPoints < 4) return 0;
+  if (state.enemyHP <= 50 || state.mpPoints < 16) return 1;
+  if (state.enemyHP <= 150 || state.mpPoints < 40) return 2;
+  if (state.enemyHP <= 200 || state.mpPoints < 88) return 3;
+  if (state.enemyHP <= 600 || state.mpPoints < 156) return 4;
+  return 5;
+}
+
+function elementalPriority(state) {
+  if (state.scanner) return [0, 1, 2, 3, 4, 5].sort((a, b) => state.resist[a] - state.resist[b]);
+  if (state.head !== 5) return elementalOrder;
+  return [...elementalOrder.filter(i => state.m[i]), ...elementalOrder.filter(i => !state.m[i])];
+}
+
+function currentPool(state) {
+  const branches = branchesFor(state);
+  const familyOrder = elementalPriority(state);
+  const enfeebleOrder = state.head === 5 ? spiritEnfeebles : state.head === 4 ? healerEnfeebles : normalEnfeebles;
+  const availableHeadSpells = records.filter(spell => spell.heads & (1 << state.head));
+  if (state.head === 4) {
+    const cure = availableHeadSpells.find(spell => spell.id === 1);
+    availableHeadSpells.push({ ...cure, kind: "status", name: "Cure (wake)" });
+  }
+  const hasEffect = effect => state.enemyEffects?.has(effect.toLowerCase());
+  return availableHeadSpells.map(spell => {
+    const { id, kind, skill, family, tier } = spell;
+    const branch = kind === "siphon" ? "enfeeble" : kind;
+    const branchPos = branches.findIndex(item => item.key === branch);
+    const cooldown = cooldowns[state.head][branch];
+    const notes = [], blocked = [];
+    let order = 0, promoted = false;
+    if (skill > state.skill) blocked.push("Requires " + skill + " magic skill");
+    const mpCost = Math.trunc(Math.fround(spell.mp * Math.fround(1 - Math.fround((state.mpReduction || 0) / 100))));
+    if (state.mpPoints < mpCost) blocked.push("Requires " + mpCost + " MP");
+    if (state.unavailableSpells?.has(String(id))) blocked.push("Spell unavailable for this check");
+    if (state.unavailableBranches?.has("global") || state.unavailableBranches?.has(branch) ||
+        state.unavailableBranches?.has(categories[branch].toLowerCase())) blocked.push("Spell branch on cooldown");
+    if (!castingFrame(state.frame)) blocked.push("Frame has no casting timer");
+    else if (!cooldown) blocked.push("Branch inactive for this head in this era");
+    else if (branchPos < 0 && state.head === 5 && kind === "enfeeble") blocked.push("Needs Dark");
+
+    if (kind === "elemental") {
+      order = (5 - tier) * 20 + familyOrder.indexOf(family);
+      if (tier > maxNukeTier(state)) blocked.push("Current HP / MP limits elemental tier to " + maxNukeTier(state));
+      if (state.scanner) {
+        notes.push("Ranked by target resistance within this tier");
+      } else if (state.head === 5 && state.m[family]) {
+        promoted = true;
+        notes.push(elements[family] + " promotes this family within its tier");
+      } else if (state.m[1]) {
+        notes.push("Ice promotes the elemental branch");
+      }
+    } else if (kind === "siphon") {
+      order = id === 245 ? 1 : 0;
+      if (id === 245) {
+        notes.push("Drain before enfeebles when automaton HP <75%");
+        if (state.petHP >= 75) blocked.push("Automaton HP must be below 75%");
+        if (state.undead) blocked.push("Enemy is undead");
+      } else {
+        notes.push("Aspir before Drain when automaton MP <75%");
+        if (state.petMP >= 75) blocked.push("Automaton MP must be below 75%");
+        if (!state.enemyMP) blocked.push("Enemy needs MP");
+      }
+    } else if (kind === "enfeeble") {
+      const element = enfeebleElement[id];
+      const count = state.m[element] || 0;
+      if (state.head === 5) {
+        if (!state.m[7] && !blocked.includes("Needs Dark")) blocked.push("Needs Dark");
+        promoted = !!(state.m[7] && element !== 7 && count >= 2 && element !== undefined);
+        if (state.m[7]) notes.push(promoted ? "Dark + 2 " + elements[element] + " promotes" : "Dark unlocks");
+      } else if (count) {
+        promoted = true;
+        notes.push(elements[element] + " promotes");
+      }
+      const index = enfeebleOrder.indexOf(id);
+      order = (promoted ? 10 : 40) + (index < 0 ? 20 : index);
+      if ((id === 230 || id === 231) && (state.dia || hasEffect("Dia"))) blocked.push("Target has Dia");
+      if ((id === 23 || id === 24) && (state.bio || hasEffect("Bio"))) blocked.push("Target has Bio");
+      if (id === 270 && state.intBoost) blocked.push("Automaton already has INT Boost");
+      const effect = effects[id];
+      if (hasEffect(effect) || (effect === "Dia" && state.dia) || (effect === "Bio" && state.bio)) blocked.push("Target already has " + effect);
+      if (immunityEffects.has(id) && state.enemyImmunities?.has(effect.toLowerCase())) blocked.push("Target is immune to " + effect);
+      notes.push(effect + " target check");
+    } else if (kind === "heal") {
+      order = 6 - id;
+      const partyPossible = state.head === 4 && state.m[6] > 0;
+      if (state.ownerHP != null && state.ownerHP > healThreshold(state) && state.petHP > 50 && !partyPossible) {
+        blocked.push("Owner and automaton are above their cure thresholds");
+      }
+      if (id > 1) {
+        notes.push("Target missing >" + cureThreshold[id] + " HP");
+        if (state.missing !== null && state.missing <= cureThreshold[id]) blocked.push("Selected target is missing too little HP for this tier");
+      }
+      if (state.m[6]) notes.push(state.head === 4 ? "Light promotes cures and enables party targeting" : "Light promotes cures and raises the owner threshold");
+    } else if (kind === "status") {
+      order = 0;
+      if (state.cleanse && state.cleanse !== String(id)) blocked.push("No matching status selected");
+      notes.push(statusNames[id] || "Matching active status");
+      if (state.m[5]) notes.push("Water adds party targets");
+    }
+    return { ...spell, branchPos, order, promoted, notes, blocked, statusUnknown: kind === "status" && !state.cleanse };
+  }).sort((a, b) => Number(!!a.blocked.length) - Number(!!b.blocked.length) ||
+    (a.branchPos < 0 ? 99 : a.branchPos) - (b.branchPos < 0 ? 99 : b.branchPos) || a.order - b.order || a.id - b.id);
+}
+
+const byId = id => document.getElementById(id);
+const optionList = labels => labels.map((label, index) => '<option value="' + index + '">' + label + '</option>').join("");
+for (const [part, names] of Object.entries(partChoices)) {
+  byId(part + "Picker").innerHTML = names.map((name, index) =>
+    '<button type="button" data-' + part + '-choice="' + index + '" aria-pressed="false">' + name + '</button>').join("");
+}
+byId("combo").innerHTML = optionList(combos.map(comboLabel));
+byId("combo").value = 0;
+byId("pupLevel").value = profile.level;
+let maneuverOrder = [];
+byId("resistFields").innerHTML = elements.slice(0, 6).map((name, i) =>
+  '<label>' + name + ' resist rank <input id="resist' + i + '" type="number" value="0"></label>').join("");
+byId("scanner-weakness").innerHTML = '<option value="">Equal or tied ranks</option>' +
+  elements.slice(0, 6).map((name, i) => '<option value="' + i + '">' + name + '</option>').join("");
+byId("cleanse").innerHTML = '<option value="">Unknown</option><option value="none">No removable status</option>' +
+  Object.entries(statusNames).map(([id, name]) => '<option value="' + id + '">' + name + '</option>').join("");
+
+function readState() {
+  const number = id => Number(byId(id).value);
+  const checked = id => byId(id).checked;
+  const entries = id => new Set(byId(id).value.toLowerCase().split(",").map(token => {
+    const value = token.trim();
+    return value === "paralyze" ? "paralysis" : value === "blind" ? "blindness" : value;
+  }).filter(Boolean));
+  const combo = combos[number("combo")];
+  const m = Array(8).fill(0);
+  for (const index of combo) m[index]++;
+  const { frame, head, name } = presets[selectedPreset], level = profile.level;
+  return withAttachments({
+    frame, head, level, combo, m, presetName: name, skill: effectiveSkill(level, frame, head, "skill"),
+    petHP: number("petHP"), petMP: number("petMP"), mpPoints: number("mpPoints"),
+    enemyHP: number("enemyHP"), enemyPercent: number("enemyPercent"),
+    petTP: number("petTP"), meleeSkill: effectiveSkill(level, frame, head, "meleeSkill"),
+    rangedSkill: effectiveSkill(level, frame, head, "rangedSkill"),
+    missing: byId("missing").value === "" ? null : number("missing"), healOverride: number("healOverride"),
+    ownerHP: byId("ownerHP").value === "" ? null : number("ownerHP"),
+    enemyMP: checked("enemyMP"), undead: checked("undead"), dia: checked("dia"), bio: checked("bio"),
+    intBoost: checked("intBoost"),
+    cleanse: byId("cleanse").value,
+    enemyEffects: entries("enemyEffects"), enemyImmunities: entries("enemyImmunities"),
+    unavailableSpells: entries("unavailableSpells"), unavailableBranches: entries("unavailableBranches"),
+    mpReduction: Math.max(0, Math.min(100, number("mpReduction"))),
+    resist: Array.from({ length: 6 }, (_, index) => number("resist" + index)),
+  }, attachmentIds());
+}
+
+function renderSkills(state) {
+  byId("cleanseField").hidden = state.head !== 4;
+  byId("magicSettings").hidden = !castingFrame(state.frame);
+  for (const key of skillInputs) {
+    const field = byId(key);
+    const value = String(state[key]);
+    const cap = automaticSkill(state.level, state.frame, state.head, key);
+    if (field.value !== value) field.value = value;
+    byId(key + "-cap").textContent = "(" + cap + " cap)";
+  }
+}
+
+function showDetail(text) {
+  const detail = byId("branch-detail");
+  detail.textContent = text;
+  detail.hidden = !text;
+}
+
+function render() {
+  const state = readState(), branches = branchesFor(state);
+  const rows = castingFrame(state.frame) ? currentPool(state).filter(row => row.skill <= state.skill) : [];
+  const choice = magicChoice(rows, branches);
+  const scannerChoices = scannerAlternatives(state, rows, choice);
+  const eligible = rows.filter(row => !row.blocked.length).length;
+  const search = byId("search").value.trim().toLowerCase();
+  renderSkills(state);
+  for (const part of Object.keys(partChoices)) {
+    const attribute = "data-" + part + "-choice";
+    for (const button of byId(part + "Picker").querySelectorAll("[" + attribute + "]")) {
+      button.setAttribute("aria-pressed", String(Number(button.getAttribute(attribute)) === state[part]));
+    }
+  }
+  byId("resistFields").hidden = !attachmentIds().includes(2244) || !castingFrame(state.frame);
+  byId("healOverride").disabled = !!state.attachment.threshold;
+  renderAttachments(state);
+  renderManeuvers(state);
+  renderTree(state, rows, branches, choice, scannerChoices);
+  byId("cooldowns").textContent = castingFrame(state.frame) ?
+    Object.keys(cooldowns[state.head]).map(key => (categories[key] || "Global") + " " + branchSeconds(state, key) + "s").join(" · ") :
+    "Only Harlequin and Stormwaker frames initialize spellcasting timers.";
+  byId("healing").textContent = castingFrame(state.frame) && cooldowns[state.head].heal ?
+    "Owner HP threshold " + healThreshold(state) +
+    "%. Automaton self-heal threshold 50%." : "";
+  byId("liveSummary").textContent = eligible + " eligible at the modeled gates · " + (rows.length - eligible) + " blocked for this setup";
+  byId("pool").innerHTML = rows.filter(row => row.name.toLowerCase().includes(search) &&
+      (byId("showBlocked").checked || !row.blocked.length))
+    .map(row => ({ row, percent: magicPercent(row, true, choice, scannerChoices) }))
+    .sort((a, b) => percentageRank(a.percent) - percentageRank(b.percent)).map(({row, percent}) => {
+    const blocked = row.blocked.length > 0;
+    const detail = [...row.blocked, ...row.notes].join(" · ") || "Default candidate";
+    return '<tr class="' + (percent === "100%" ? "spell-choice-main" : percent === "0%" ? "spell-choice-muted" : "") +
+      '"><td><strong>' + row.name + '</strong><br><small>' + row.mp + ' base MP</small></td><td>' +
+      categories[row.kind] + '</td><td class="num">' + row.skill + '</td><td class="num">' + percent +
+      '</td><td class="' + (blocked ? "held" : row.promoted ? "promoted" : "good") + '">' + detail + '</td></tr>';
+  }).join("") || '<tr><td colspan="5">No spells match the current view.</td></tr>';
+
+  byId("catalog").innerHTML = rows.map(spell =>
+    '<tr><td class="num">' + spell.id + '</td><td>' + xml(spell.name) + '</td><td class="num">' + spell.skill +
+    '</td><td>' + headNames(spell.heads).join(", ") +
+    '</td><td>' + categories[spell.kind] + '</td></tr>').join("") ||
+    '<tr><td colspan="5">No spells for this preset and skill.</td></tr>';
+
+  byId("matrix").innerHTML = '<table><caption class="sr">Eligible spells by preset</caption><thead><tr><th>Preset</th><th>Frame and head</th>' +
+    '<th>Eligible spells</th></tr></thead><tbody>' + presets.map(({ name, frame, head }, i) => {
+    const skill = effectiveSkill(state.level, frame, head, "skill");
+    const count = currentPool(withAttachments({ ...state, frame, head, skill }, attachmentIds(i))).filter(row => !row.blocked.length).length;
+    return '<tr><th scope="row">' + name + '</th><td>' + frames[frame] + ' / ' + heads[head] +
+      '</td><td><button type="button" data-preset="' + i + '" aria-pressed="' + (i === selectedPreset) +
+      '" aria-label="Select ' + name + ', ' + count + ' eligible spells">' + count + '</button></td></tr>';
+  }).join("") + '</tbody></table>';
+  if (byId("compare").open) renderComparison(state);
+}
+
+function renderComparison(state) {
+  byId("comparison").innerHTML = combos.map((combo, index) => {
+    const m = Array(8).fill(0);
+    for (const i of combo) m[i]++;
+    const scenario = withAttachments({ ...state, m }, attachmentIds());
+    const first = branchesFor(scenario)[0];
+    const eligible = currentPool(scenario).filter(row => !row.blocked.length);
+    const promoted = new Set(eligible.filter(row => row.promoted).map(row =>
+      row.kind === "elemental" ? elements[row.family] + " spells" : row.name));
+    return '<tr><td><button type="button" data-combo="' + index + '" aria-pressed="' + (state.combo === combo) +
+      '">' + comboLabel(combo) + '</button></td><td>' + (first ? categories[first.key] : "No magic") +
+      '</td><td class="num">' + eligible.length + '</td><td>' + [...promoted].join(", ") + '</td></tr>';
+  }).join("");
+}
+
+function maneuverEffect(state, index) {
+  const moves = frameMoves[state.frame].filter(move => move[3] === index).map(move => move[1]);
+  const effects = [];
+  if (castingFrame(state.frame)) {
+    const head = state.head;
+    if (head === 5) {
+      if (index < 6) effects.push(state.scanner ? "Scanner uses the enemy’s resistance for elemental priority" :
+        ["Fire", "Blizzard", "Aero", "Stone", "Thunder", "Water"][index] + " family priority");
+      if (index === 1) effects.push("Nukes first; 2 Ice + Dark promotes Paralyze");
+      if (index === 2) effects.push("2 Wind + Dark promotes Silence");
+      if (index === 3) effects.push("2 Earth + Dark promotes Slow");
+      if (index === 5) effects.push("2 Water + Dark promotes Poison");
+      if (index === 6) effects.push("2 Light + Dark promotes Dia");
+      if (index === 7) effects.push("Dark unlocks enfeebles");
+    } else {
+      if (index === 6) effects.push(head === 4 ? "Cures first; party targeting" : head === 1 ? "Raises cure HP threshold" : "Cures first");
+      if (index === 5 && head === 4) effects.push("Adds party cleanse targets");
+      if (index === 1 && head === 3) effects.push("Nukes before enfeebles");
+      if (head !== 1) {
+        const enfeebles = ["", "Paralyze", "Silence", "Slow", "", "Poison", "Dia", "Bio / Blind"];
+        if (enfeebles[index]) effects.push(enfeebles[index] + " priority");
+      }
+    }
+  }
+  if (moves.length) effects.push("TP: " + moves.join(", "));
+  return effects.join(" · ") || "No spell or TP priority rule";
+}
+
+function renderManeuvers(state) {
+  const controls = byId("maneuverControls");
+  const focus = document.activeElement?.dataset;
+  controls.innerHTML = elements.map((element, index) => {
+    const count = state.m[index];
+    return '<button class="maneuver-control" type="button" style="--maneuver-color:' + colors[index] +
+      '" data-element="' + index + '" data-active="' + (count > 0) +
+      '" title="' + xml(element + " · " + maneuverEffect(state, index)) + '" aria-label="' + element + ', ' + count +
+      ' active. Enter to add or Delete to remove. ' + xml(maneuverEffect(state, index)) +
+      '"><img src="' + maneuverIcons[index] + '" alt="" width="24" height="24">' +
+      (count ? '<span class="maneuver-count">' + count + '</span>' : "") + '</button>';
+  }).join("");
+  if (focus?.element !== undefined) {
+    controls.querySelector('button[data-element="' + focus.element + '"]')?.focus();
+  }
+}
+
+function renderAttachments(state) {
+  const casts = castingFrame(state.frame);
+  const ids = attachmentIds();
+  const scannerWeakness = byId("scanner-weakness");
+  scannerWeakness.disabled = !casts || !ids.includes(2244);
+  if (!scannerWeakness.disabled) {
+    const min = Math.min(...state.resist);
+    const lowest = state.resist.filter(rank => rank === min);
+    scannerWeakness.value = lowest.length === 1 ? String(state.resist.indexOf(min)) : "";
+  }
+  const target = byId("attachment-controls");
+  const active = document.activeElement?.dataset.attachmentId;
+  target.innerHTML = spellAttachments.map(attachment => {
+    const [id, name] = attachment;
+    return '<button class="attachment-icon" type="button"' + (casts ? "" : " disabled") + ' data-attachment-id="' + id + '" aria-pressed="' +
+      ids.includes(id) + '" aria-label="' + xml(name) + '" aria-description="Hover or focus to see effects. Click to equip. Right-click or Shift-click to unequip.' +
+      '"><img src="' + attachmentIcons[id] + '" alt="" width="24" height="24"><span class="icon-label">' + xml(name) + '</span></button>';
+  }).join("");
+  if (active) target.querySelector('[data-attachment-id="' + active + '"]')?.focus({ preventScroll: true });
+}
+
+function tpCandidates(state) {
+  const skill = state.frame === 2 ? state.rangedSkill : state.meleeSkill;
+  return frameMoves[state.frame].filter(([, , need]) => skill >= need).map(([id, name, need, element]) =>
+    ({ id, name, need, element, count: state.m[element] })).sort((a, b) =>
+    b.count - a.count || b.need - a.need || b.id - a.id);
+}
+
+function treeGates(state) {
+  const ice = state.m[1] > 0;
+  const light = state.m[6] > 0;
+  const dark = state.m[7] > 0;
+  const lowHP = state.enemyPercent <= 30 && state.enemyHP <= 300;
+  const healFirst = ["heal", "Light active?", light];
+  const healLater = ["heal", "Light absent?", !light];
+  const enfeeble = ["enfeeble", "Can try an enfeeble?", true, true];
+  switch (state.head) {
+    case 0:
+    case 2: return [healFirst, enfeeble, healLater];
+    case 1: return [["heal", "Can try a cure?", true, true]];
+    case 3: return [
+      ["elemental", "Enemy ≤30% AND ≤300 HP?", lowHP], healFirst,
+      ["elemental", "Outside finish range + Ice?", !lowHP && ice], enfeeble, healLater,
+      ["elemental", "Outside range, no Ice?", !lowHP && !ice],
+    ];
+    case 4: return [healFirst, ["status", "Removable status present?", true, true], healLater, enfeeble];
+    case 5: return [
+      ["elemental", "Ice active?", ice],
+      ["enfeeble", "Dark or low HP/MP?", dark || state.petHP < 75 || state.petMP < 75],
+      ["elemental", "Ice absent?", !ice],
+    ];
+    default: return [];
+  }
+}
+
+function spellElement(spell) {
+  if (spell.kind === "elemental") return spell.family;
+  if (spell.kind === "heal") return 6;
+  if (spell.kind === "status") return 5;
+  if (spell.kind === "siphon" || spell.id === 270) return 7;
+  return enfeebleElement[spell.id] ?? null;
+}
+
+function eligibleInBranch(rows, key) {
+  return rows.filter(row => row.kind === key || (row.kind === "siphon" && key === "enfeeble"));
+}
+
+function magicChoice(rows, branches) {
+  for (const {key} of branches) {
+    const choice = choiceInBranch(eligibleInBranch(rows, key), key);
+    if (choice.count) return { key, winner: choice.winner };
+  }
+  return { key: null, winner: null };
+}
+
+function choiceInBranch(rows, key) {
+  const eligible = rows.filter(row => !row.blocked.length);
+  return {
+    count: eligible.length,
+    winner: key === "status" && eligible.some(row => row.statusUnknown) ? null : eligible[0]?.id ?? null,
+  };
+}
+
+function elementalChoiceReason(state, rows, winner) {
+  if (!winner) return null;
+  if (!state.scanner) {
+    if (state.head !== 5 || !state.m[winner.family]) return null;
+    const element = elements[winner.family];
+    const iceSpell = state.m[1] && winner.family !== 1 ? rows.find(row => row.family === 1 && row.tier === winner.tier) : null;
+    const reason = iceSpell?.blocked[0];
+    return {
+      short: element + " priority · Scanner inactive",
+      detail: "Scanner is inactive. The " + element + " Maneuver promotes " + winner.name + " within its tier." +
+        (reason ? " " + iceSpell.name + ": " + reason.toLowerCase() + "." : ""),
+    };
+  }
+  const peers = rows.filter(row => row.tier === winner.tier && !row.blocked.length);
+  const tied = peers.some(row => row.id !== winner.id && state.resist[row.family] === state.resist[winner.family]);
+  return {
+    short: "Scanner · Lowest resistance",
+    detail: "Scanner tries the highest available tier first, then the lowest resistance rank. With these ranks, " +
+      winner.name + " leads" + (tied ? " on a tie. Tie order: Fire, Ice, Wind, Earth, Thunder, Water." : "."),
+  };
+}
+
+function scannerAlternatives(state, rows, choice) {
+  if (!state.scanner || choice.key !== "elemental") return new Set();
+  const tier = rows.find(row => row.id === choice.winner).tier;
+  return new Set(rows.filter(row => row.kind === "elemental" && row.tier === tier && !row.blocked.length).map(row => row.id));
+}
+
+const scannerPercent = "100% if weakest";
+const bioPercent = "100% if Bio active";
+
+function magicPercent(spell, applies, choice, scannerChoices) {
+  const key = spell.kind === "siphon" ? "enfeeble" : spell.kind;
+  if (!applies || spell.blocked.length || choice.key !== key) return "0%";
+  if (scannerChoices.has(spell.id)) return scannerPercent;
+  if (choice.winner === null) return "0–100%";
+  return choice.winner === spell.id ? "100%" : "0%";
+}
+
+function percentageRank(value) {
+  return value === "100%" ? 0 : value === "0%" ? 2 : 1;
+}
+
+function bioFollowUp(state, branches, choice) {
+  if (choice.key !== "enfeeble" || ![230, 231].includes(choice.winner)) return null;
+  const withBio = { ...state, enemyEffects: new Set(state.enemyEffects) };
+  withBio.enemyEffects.add("bio");
+  const next = magicChoice(currentPool(withBio), branches);
+  if (next.key) return next.winner === null ? null : { key: next.key, id: next.winner };
+  const move = state.petTP >= 1000 ? tpCandidates(state)[0] : null;
+  return move ? { key: "tp", id: move.id } : null;
+}
+
+function branchSpellRows(rows, key, applies, choice, followUp) {
+  const spells = eligibleInBranch(rows, key);
+  if (!applies || key !== choice.key || followUp?.key !== key) return spells;
+  const from = spells.findIndex(spell => spell.id === choice.winner);
+  const to = spells.findIndex(spell => spell.id === followUp.id);
+  if (from >= 0 && to > from + 1) spells.splice(from + 1, 0, ...spells.splice(to, 1));
+  return spells;
+}
+
+const svg = byId("branches");
+const graphWidth = 1120;
+let graphLeft = 0;
+let graphHeight = 600;
+let inspectedSpell = null;
+let treeView;
+let drag;
+let hoverSpell;
+let hoverAttachment;
+let renderedSpells = [];
+let renderedState;
+const edgeColor = { selected: "var(--route)", muted: "var(--inactive)", center: "#b69af7" };
+const nodeColor = {
+  selected: ["var(--active-node)", "var(--route)"], muted: ["var(--node)", "var(--border)"],
+  blocked: ["#352f36", "#9d7886"],
+};
+const xml = value => String(value).replace(/[&<>"']/g, letter =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[letter]);
+
+function layoutTree(state, rows, branches, choice, scannerChoices, inspection = null, followUp = bioFollowUp(state, branches, choice)) {
+  const links = [], mutedLinks = [], nodes = [];
+  const path = (d, tone, label, x, y, arrow = true, accent = null) => {
+    const color = accent === null ? edgeColor[tone] : accent === "center" ? edgeColor.center : colors[accent];
+    const marker = accent === null ? tone : accent === "center" ? "center" : "element-" + accent;
+    const layer = tone === "muted" ? mutedLinks : links;
+    layer.push('<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="' + (tone === "selected" ? 2.5 : 1.45) + '"' +
+      (tone === "muted" ? ' stroke-dasharray="4 4"' + (accent === null ? "" : ' opacity="0.62"') : '') +
+      (arrow ? ' marker-end="url(#tree-' + marker + ')"' : '') + '/>' +
+      (label ? '<text class="tree-edge-label" x="' + x + '" y="' + y + '">' + xml(label) + '</text>' : ""));
+  };
+  const node = (x, y, width, title, caption, tone, action, id, accent = null, percent = null, branchId = null) => {
+    const [fill, stroke] = nodeColor[tone];
+    const color = accent === null ? stroke : accent === "center" ? edgeColor.center : colors[accent];
+    const painted = accent === null ? fill : 'color-mix(in srgb, ' + color + ' ' + (tone === "selected" ? '22%' : '9%') + ', ' + fill + ')';
+    const control = action ? ' class="tree-button" role="button" tabindex="0" data-tree-action="' + action +
+      '" data-tree-id="' + id + '"' + (action === "spell" ?
+        ' aria-pressed="' + (inspection?.branch === branchId && inspection.id === id) + '"' : "") +
+      (branchId === null ? "" : ' data-tree-branch="' + branchId + '"') +
+      ' aria-label="' + xml(title + (percent === bioPercent ? ", 100% if Bio is already active on the target" :
+        percent === scannerPercent ? ", 100% if this element alone has the lowest resistance rank" :
+        percent ? ", " + percent + " for next modeled action" : "") +
+      (caption ? ", " + caption : "")) + '"' : "";
+    const colorDot = (action === "spell" || action === "tp") && accent !== null ?
+      '<circle cx="' + (x + 12) + '" cy="' + (y + (caption ? 12 : 16)) + '" r="3.5" fill="' + color + '"/>' : "";
+    const badge = percent ? '<text class="' + (percent === scannerPercent || percent === bioPercent ? "tree-text" : "tree-title") + '" x="' + (x + width - 9) + '" y="' +
+      (y + (caption ? 17 : 21)) + '" text-anchor="end" style="fill:' + (percent === "0%" ? "#b7c9de" : color) + '">' +
+      xml(percent) + '</text>' : "";
+    nodes.push('<g' + control + '><rect x="' + x + '" y="' + y + '" width="' + width + '" height="' +
+      (caption ? 43 : 32) + '" rx="6" style="fill:' + painted + ';stroke:' + color + '" stroke-opacity="' +
+      (accent !== null && tone === "muted" ? ".58" : "1") + '" />' +
+      colorDot + '<text class="tree-title" x="' + (x + (colorDot ? 21 : 9)) + '" y="' + (y + (caption ? 17 : 21)) + '">' + xml(title) + '</text>' +
+      badge + (caption ? '<text class="tree-text" x="' + (x + 9) + '" y="' + (y + 34) + '">' + xml(caption) + '</text>' : "") + '</g>');
+  };
+  const casting = castingFrame(state.frame);
+  const tpMoves = tpCandidates(state);
+  const tpWinner = choice.key === null && state.petTP >= 1000 ? tpMoves[0] ?? null : null;
+  const leadingSpell = rows.find(row => row.id === choice.winner);
+  const routeAccent = leadingSpell ? spellElement(leadingSpell) :
+    choice.key === "status" ? 5 : tpWinner?.element ?? null;
+  const centerAccent = state.combo.length === 0 ? "center" : routeAccent;
+  const gateX = 284, attemptX = 559, leafX = 830;
+  let bioY, followUpY;
+  const note = (y, message) => {
+    nodes.push('<foreignObject x="' + leafX + '" y="' + y + '" width="245" height="100">' +
+      '<div xmlns="http://www.w3.org/1999/xhtml" class="tree-note">' + xml(message) + '</div></foreignObject>');
+  };
+  const drawTP = y => {
+    const ready = state.petTP >= 1000;
+    node(gateX, y, 230, "Automaton TP ≥1000?", state.petTP + " TP", "selected");
+    const tone = ready && choice.key === null ? "selected" : "muted";
+    path("M514 " + (y + 21) + " H559", tone, "Yes", 526, y + 15, true, tpWinner?.element ?? null);
+    path("M399 " + (y + 43) + " V" + (y + 70), ready ? "muted" : "selected", "No", 407, y + 59);
+    node(gateX, y + 70, 230, "Continue with other actions", "No TP move this tick", ready ? "muted" : "selected");
+    const caption = !tpMoves.length ? "No moves meet the skill gate" :
+      choice.key !== null ? "Fallback if no spell casts" : "Zero matches still qualify";
+    node(attemptX, y, 239, "TP move priority", caption, tone,
+      null, null, tpWinner?.element ?? null);
+    const skillType = state.frame === 2 ? "ranged" : "melee";
+    for (const [i, move] of tpMoves.entries()) {
+      const leafY = y + i * 48;
+      const priority = move === tpWinner;
+      const leafTone = priority ? tone : "muted";
+      const title = (i + 1) + ". " + move.name;
+      const detail = move.count + " match" + (move.count === 1 ? "" : "es") + " · " + move.need + " " + skillType + " skill";
+      const afterBio = followUp?.key === "tp" && followUp.id === move.id;
+      if (afterBio) followUpY = leafY + 21;
+      node(leafX, leafY, 245, title, detail, leafTone, "tp", move.id, move.element, afterBio ? bioPercent : priority ? "100%" : "0%");
+      path("M798 " + (y + 21) + " H815 V" + (leafY + 21) + " H830", leafTone, "", 0, 0, true, move.element);
+    }
+    return y + Math.max(130, tpMoves.length * 48 + 19);
+  };
+  const name = state.frame === 3 && (state.head === 4 || state.head === 5) ? heads[state.head] + " preset" : frames[state.frame] + " frame";
+  node(gateX, 18, 230, name, casting ? frames[state.frame] + " / " + heads[state.head] : heads[state.head] + " head · No spellcasting",
+    "selected", null, null, centerAccent);
+  if (!casting) {
+    path("M399 61 V92", "selected", "", 0, 0, true, centerAccent);
+    const height = drawTP(92);
+    return { links: [...mutedLinks, ...links], nodes, height, left: 260 };
+  }
+  path("M399 61 V92", "selected", "", 0, 0, true, centerAccent);
+  const next = leadingSpell ? leadingSpell.name : choice.key === "status" ? "Target-dependent cleanse" :
+    tpWinner?.name ?? "No spell or TP move";
+  const nextLabel = !scannerChoices.size ? "Next: " :
+    state.resist.every(rank => rank === state.resist[0]) ? "Equal ranks: " : "With these ranks: ";
+  node(gateX, 92, 230, "Spellcast ready?", nextLabel + next, "selected");
+  let y = 162;
+  path("M399 135 V162", "selected", "Yes", 406, 152, true, centerAccent);
+  let activeIndex = 0;
+  const gates = treeGates(state);
+  for (const [index, [key, gate, applies, runtime]] of gates.entries()) {
+    const localChoice = choiceInBranch(eligibleInBranch(rows, key), key);
+    const spellRows = branchSpellRows(rows, key, applies, choice, followUp);
+    const rule = applies ? branches[activeIndex++] : null;
+    const tone = applies ? "selected" : "muted";
+    const face = 38;
+    const showDarkRules = state.head === 5 && key === "enfeeble";
+    const ruleHeight = showDarkRules ? 58 : 0;
+    const nextBranch = applies && key === choice.key;
+    const fallback = applies && !nextBranch && localChoice.count > 0;
+    const branchTone = nextBranch ? "selected" : "muted";
+    const branchAccent = nextBranch ? centerAccent : null;
+    const finishGate = state.head === 3 && index === 0;
+    node(gateX, y, 230, gate, showDarkRules ? "Low means below 75%" :
+      finishGate ? "Both HP limits must pass" : runtime ? "Depends on the target or timer" :
+      applies ? "Yes for current setup" : "No for current setup", tone);
+    path("M514 " + (y + 21) + " H559", branchTone, "Yes", 524, y + 15, true, branchAccent);
+    const count = localChoice.count;
+    const scan = applies && key === "elemental" ?
+      elementalChoiceReason(state, spellRows, spellRows.find(row => row.id === localChoice.winner)) : null;
+    const branchDetail = applies && key === "heal" && state.attachment?.threshold ? "Owner ≤" + healThreshold(state) + "%" :
+      applies ? count + " eligible now" : "Bypassed";
+    const caption = fallback ? "Fallback · " + count + " eligible" : scan?.short || branchDetail;
+    node(attemptX, y, 239, categories[key], caption, branchTone, null, null, branchAccent);
+    if (showDarkRules) {
+      const dark = state.m[7] > 0;
+      node(leafX, y, 245, "Dark required for enfeebles", dark ? "Dark active · Enfeebles unlocked" : "Dark off · Only Drain / Aspir can qualify", tone);
+      path("M798 " + (y + 21) + " H830", tone);
+    }
+    let leafY = y + ruleHeight;
+    if (!spellRows.length) {
+      node(leafX, leafY, 245, "No spells at this skill", "", "muted");
+      leafY += face;
+    }
+    for (const spell of spellRows) {
+      const afterBio = applies && followUp?.key === key && followUp.id === spell.id;
+      if (afterBio) followUpY = leafY + 16;
+      if (followUp && nextBranch && choice.winner === spell.id) bioY = leafY + 16;
+      const percent = afterBio ? bioPercent : magicPercent(spell, applies, choice, scannerChoices);
+      const leafTone = !applies ? "muted" : spell.blocked.length ? "blocked" :
+        nextBranch && choice.winner === spell.id ? "selected" : "muted";
+      const accent = !applies || spell.blocked.length ? null : spellElement(spell);
+      node(leafX, leafY, 245, spell.name, "", leafTone, "spell", spell.id, accent, percent, index);
+      path("M798 " + (y + 21) + " H814 V" + (leafY + 16) + " H830", leafTone === "blocked" ? "muted" : leafTone,
+        "", 0, 0, true, accent);
+      leafY += face;
+      if (inspection?.branch === index && inspection.id === spell.id) {
+        note(leafY, spellRules(spell, state));
+        leafY += 100;
+      }
+    }
+    if (scan) {
+      note(leafY, scan.detail);
+      leafY += 100;
+    }
+    const endY = Math.max(leafY, y + 42);
+    const nextY = Math.max(y + 125 + ruleHeight, endY + 49);
+    path("M678 " + (y + 43) + " V" + (nextY - 18) + " H399", rule ? "selected" : "muted", "If no spell starts", 525, nextY - 22, false,
+      rule ? centerAccent : null);
+    path("M399 " + (y + 43) + " V" + nextY, applies && !runtime ? "muted" : "selected", "No", 406, y + 59, true,
+      applies && !runtime ? null : centerAccent);
+    if (rule) path("M399 " + (nextY - 18) + " V" + nextY, "selected", "", 0, 0, true, centerAccent);
+    y = nextY;
+  }
+  path("M284 113 H241 V" + (y + 21) + " H284", "muted", "No · skip spells", 146, 127);
+  const height = drawTP(y);
+  if (bioY !== undefined && followUpY !== undefined) {
+    path("M1075 " + bioY + " H1096 V" + followUpY + " H1075", "selected", "");
+  }
+  return { links: [...mutedLinks, ...links], nodes, height, left: 112 };
+}
+
+function drawView() {
+  const width = Math.max(svg.clientWidth, 320), height = Math.max(svg.clientHeight, 280);
+  const top = treeTop();
+  treeView.y += (treeView.top - top) / treeView.zoom;
+  treeView.top = top;
+  svg.setAttribute("viewBox", [treeView.x, treeView.y, width / treeView.zoom, height / treeView.zoom].join(" "));
+}
+
+function treeTop() {
+  const dock = byId("setup-dock");
+  return dock.hidden ? 16 : dock.getBoundingClientRect().bottom + 12;
+}
+
+function treeWidth() {
+  const width = Math.max(svg.clientWidth, 320);
+  const left = byId("attachment-panel").getBoundingClientRect().left;
+  return left > 0 ? Math.max(160, Math.min(width, left - 8)) : width;
+}
+
+function fitTree(readable = false) {
+  const w = treeWidth(), h = Math.max(svg.clientHeight, 280);
+  const top = treeTop();
+  const area = Math.max(100, h - top - 16);
+  const widthZoom = Math.min((w - 24) / (graphWidth - graphLeft), 1.2);
+  const zoom = readable ? Math.max(0.9, widthZoom) : Math.min(widthZoom, area / graphHeight);
+  const padTop = top + (readable ? 0 : Math.max(0, area - graphHeight * zoom) / 2);
+  const centered = (graphWidth + graphLeft - w / zoom) / 2;
+  const x = readable ? Math.min(centered, 262) : centered;
+  treeView = { zoom, x, y: -padTop / zoom, top };
+  drawView();
+}
+
+function zoomTree(multiplier, x = treeWidth() / 2, y = svg.clientHeight / 2) {
+  const old = treeView.zoom;
+  treeView.zoom = Math.max(0.12, Math.min(3.2, old * multiplier));
+  treeView.x += x * (1 / old - 1 / treeView.zoom);
+  treeView.y += y * (1 / old - 1 / treeView.zoom);
+  drawView();
+}
+
+function renderTree(state, rows, branches, choice, scannerChoices) {
+  const followUp = bioFollowUp(state, branches, choice);
+  const tree = layoutTree(state, rows, branches, choice, scannerChoices, inspectedSpell, followUp);
+  graphHeight = tree.height;
+  graphLeft = tree.left;
+  const markerColors = [...Object.entries(edgeColor), ...colors.map((color, i) => ["element-" + i, color])];
+  const markers = markerColors.map(([name, color]) =>
+    '<marker id="tree-' + name + '" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto">' +
+    '<path d="M0 0 L6 3 L0 6 Z" fill="' + color + '"/></marker>').join("");
+  svg.innerHTML = '<defs>' + markers + '</defs>' + tree.links.join("") + tree.nodes.join("");
+  renderedSpells = rows;
+  renderedState = state;
+  hideSpellTooltip();
+  hideAttachmentTooltip();
+  if (!treeView) fitTree(true);
+  else drawView();
+}
+
+function suggestedAttachment(spell, state) {
+  if (spell?.kind === "elemental" && (state.scanner || (spell.family === 2 && (state.head !== 5 || state.m[1])))) return 2244;
+  if (spell?.kind === "heal") return 2264;
+  return null;
+}
+
+function cueAttachment(spell) {
+  const suggested = suggestedAttachment(spell, renderedState);
+  for (const button of byId("attachment-controls").querySelectorAll("[data-attachment-id]")) {
+    button.setAttribute("data-cued", String(Number(button.dataset.attachmentId) === suggested));
+  }
+}
+
+function spellRules(spell, state) {
+  if (spell.kind === "elemental") {
+    const element = elements[spell.family];
+    if (state.scanner) {
+      return "In the highest available tier, Scanner tries this spell first if " + element + " has the lowest resistance rank" +
+        (spell.family === 2 ? ". Fire and Ice win ties with Wind." : ".");
+    }
+    if (spell.family === 2 && (state.head !== 5 || state.m[1])) {
+      return "With Ice active, enable Scanner against an enemy weakest to Wind. Fire and Ice win ties with Wind.";
+    }
+    if (state.head === 5) return "Add " + element + " to move this spell up within its tier.";
+    return "Add Ice to try elemental spells earlier. Scanner can change which element goes first.";
+  }
+  if (spell.kind === "enfeeble") {
+    const element = enfeebleElement[spell.id];
+    const rules = [];
+    if (spell.id === 270 && state.intBoost) rules.push("Wait for the automaton’s INT Boost to wear off.");
+    if (spell.blocked.some(reason => reason.startsWith("Target is immune"))) return "Choose a target without " + effects[spell.id] + " immunity.";
+    if (spell.blocked.some(reason => reason.startsWith("Target already has"))) rules.push("Wait for " + effects[spell.id] + " to wear off.");
+    if (state.head === 5) {
+      if (!state.m[7]) rules.push("Enable 1 Dark Maneuver.");
+      if (element !== undefined && element !== 7) rules.push(spell.promoted ?
+        "Two " + elements[element] + " Maneuvers promote " + spell.name + "." :
+        "Add 2 " + elements[element] + " to move it up in priority.");
+    } else if (element !== undefined) {
+      rules.push(spell.promoted ? elements[element] + " promotes " + spell.name + "." :
+        "Add " + elements[element] + " to move it up in priority.");
+    }
+    if ((spell.id === 230 || spell.id === 231) && state.dia) rules.push("Wait for Dia to wear off.");
+    if ((spell.id === 23 || spell.id === 24) && state.bio) rules.push("Wait for Bio to wear off.");
+    return rules.join(" ") || "This spell is available through the normal enfeeble branch.";
+  }
+  if (spell.kind === "heal") {
+    const gauge = state.attachment?.threshold ? "Damage Gauge is active for earlier cures." :
+      "Enable Damage Gauge to start curing at higher HP.";
+    return state.head === 4 ? gauge + " Add Light to include party members." : gauge;
+  }
+  if (spell.kind === "status") return "Target needs " + statusNames[spell.id] + ". Add Water for party members.";
+  if (spell.id === 245) return "Automaton below 75% HP. Choose a living, non-undead target.";
+  return "Automaton below 75% MP. Choose an enemy with MP to drain.";
+}
+
+function renderedSpell(id, branch) {
+  const key = renderedState && treeGates(renderedState)[branch]?.[0];
+  return eligibleInBranch(renderedSpells, key).find(spell => spell.id === id);
+}
+
+function hideSpellTooltip() {
+  hoverSpell = null;
+  byId("spell-tooltip").hidden = true;
+  cueAttachment(inspectedSpell ? renderedSpell(inspectedSpell.id, inspectedSpell.branch) : null);
+}
+
+function showSpellTooltip(node, x, y) {
+  if (!node) { if (hoverSpell) hideSpellTooltip(); return; }
+  const row = renderedSpell(Number(node.dataset.treeId), Number(node.dataset.treeBranch));
+  if (!row) return;
+  const tip = byId("spell-tooltip");
+  if (hoverSpell !== node) {
+    hoverSpell = node;
+    tip.textContent = spellRules(row, renderedState);
+    tip.hidden = false;
+    cueAttachment(row);
+  }
+  const {width, height} = tip.getBoundingClientRect();
+  tip.style.left = Math.max(10, Math.min(x + 14, window.innerWidth - width - 10)) + "px";
+  tip.style.top = Math.max(10, Math.min(y + 14, window.innerHeight - height - 10)) + "px";
+}
+
+function describeAttachment(id, state) {
+  const attachment = attachmentById.get(id);
+  const ids = attachmentIds();
+  const equipped = ids.includes(id);
+  const without = withAttachments(state, ids.filter(existing => existing !== id));
+  const withItem = withAttachments(state, equipped ? ids : [...ids, id]);
+  const values = attachmentValues(attachment, state.m, withItem.attachment.fiber || 0);
+  const boosted = id === 2353 ? ids.map(existing => attachmentById.get(existing)).filter(entry => entry[4]) : [];
+  const affected = [
+    ...Object.keys(values),
+    ...boosted.flatMap(entry => Object.keys(entry[3])),
+  ].map(effect => attachmentImpact[effect]).filter(Boolean);
+  const headings = [...new Set(affected.map(([name]) => name))];
+  const kinds = new Set(affected.flatMap(([, ...actions]) => actions));
+  const status = equipped ? "Equipped" : "If equipped";
+  const lines = [attachment[1] + " · " + status];
+  if (headings.length) lines.push("Affects " + headings.join(", ") + ".");
+  if (id === 2353) lines.push(boosted.length ? "Boosts " + boosted.map(entry => entry[1]).join(", ") + "." :
+    "Boosts supported attachments when equipped together.");
+  const effect = attachmentLabel(values, state.m);
+  if (effect) lines.push(effect);
+  if (id === 2244 && !values.scan) lines.push("Ice activates resistance-based spell selection.");
+  if (id === 2244 || id === 2264) {
+    const nextSpell = setup => {
+      const rows = currentPool(setup);
+      const choice = magicChoice(rows, branchesFor(setup));
+      return rows.find(row => row.id === choice.winner)?.name || (choice.key === "status" ? "target-dependent cleanse" : "no spell");
+    };
+    const before = nextSpell(without);
+    const after = nextSpell(withItem);
+    if (before !== after) lines.push("Next cast with this attachment: " + before + " → " + after);
+  }
+  return { text: lines.join("\n"), kinds, boostedIds: new Set(boosted.map(entry => entry[0])) };
+}
+
+function hideAttachmentTooltip() {
+  if (!hoverAttachment) return;
+  hoverAttachment.removeAttribute("aria-describedby");
+  hoverAttachment = null;
+  byId("attachment-tooltip").hidden = true;
+  for (const node of document.querySelectorAll("[data-attachment-impact]")) {
+    node.removeAttribute("data-attachment-impact");
+  }
+}
+
+function showAttachmentTooltip(button) {
+  if (button === hoverAttachment) return;
+  hideAttachmentTooltip();
+  if (!button || button.disabled || !renderedState) return;
+  const { text, kinds, boostedIds } = describeAttachment(Number(button.dataset.attachmentId), renderedState);
+  const tip = byId("attachment-tooltip");
+  tip.textContent = text;
+  tip.hidden = false;
+  hoverAttachment = button;
+  button.setAttribute("aria-describedby", "attachment-tooltip");
+  const gates = treeGates(renderedState);
+  for (const node of svg.querySelectorAll("[data-tree-action]")) {
+    const { treeAction, treeBranch, treeId } = node.dataset;
+    const branch = Number(treeBranch);
+    const kind = treeAction === "spell" && gates[branch]?.[2] ? renderedSpell(Number(treeId), branch)?.kind : null;
+    if ((treeAction === "tp" && kinds.has("tp")) || (kind && (kinds.has("spell") || kinds.has(kind)))) {
+      node.setAttribute("data-attachment-impact", "");
+    }
+  }
+  for (const node of byId("attachment-controls").querySelectorAll("[data-attachment-id]")) {
+    if (boostedIds.has(Number(node.dataset.attachmentId))) node.setAttribute("data-attachment-impact", "");
+  }
+  const {left, top} = button.getBoundingClientRect();
+  const {width, height} = tip.getBoundingClientRect();
+  tip.style.left = Math.max(10, left - width - 8) + "px";
+  tip.style.top = Math.max(10, Math.min(top, window.innerHeight - height - 10)) + "px";
+}
+
+function activateTree(node) {
+  const { treeAction: action, treeId: value } = node.dataset;
+  const id = Number(value);
+  if (action === "tp") {
+    const state = readState(), move = tpCandidates(state).find(candidate => candidate.id === id);
+    if (move) showDetail(move.name + " requires " + move.need +
+      (state.frame === 2 ? " ranged" : " melee") + " skill. " + elements[move.element] +
+      " ×" + move.count + " counts toward priority. Zero matches still qualify. Ties go to the higher skill requirement, then move ID. Target range, recast, and skillchain behavior still apply.");
+    return;
+  }
+  if (action === "spell") {
+    const branch = Number(node.dataset.treeBranch);
+    const row = renderedSpell(id, branch);
+    if (row) {
+      inspectedSpell = inspectedSpell?.branch === branch && inspectedSpell.id === id ? null : { branch, id };
+      showDetail("");
+      render();
+      focusSpell(branch, id);
+    }
+  }
+}
+
+function focusSpell(branch, id) {
+  svg.querySelector('[data-tree-branch="' + branch + '"][data-tree-id="' + id + '"]')?.focus({ preventScroll: true });
+}
+
+function toggleSetup() {
+  const dock = byId("setup-dock");
+  dock.hidden = !dock.hidden;
+  const show = byId("show-setup");
+  show.hidden = !dock.hidden;
+  (dock.hidden ? show : byId("toggle-setup")).focus();
+  drawView();
+}
+byId("toggle-setup").addEventListener("click", toggleSetup);
+byId("show-setup").addEventListener("click", toggleSetup);
+svg.addEventListener("wheel", event => {
+  event.preventDefault();
+  const unit = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? svg.clientHeight : 1;
+  if (event.shiftKey || event.deltaY === 0) {
+    treeView.x += event.deltaX * unit / treeView.zoom;
+    treeView.y += event.deltaY * unit / treeView.zoom;
+    drawView();
+  } else {
+    const box = svg.getBoundingClientRect();
+    zoomTree(Math.exp(-event.deltaY * unit * 0.003), event.clientX - box.left, event.clientY - box.top);
+  }
+}, { passive: false });
+svg.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || event.target.closest("[data-tree-action]")) return;
+  svg.focus({ preventScroll: true });
+  drag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  svg.setPointerCapture(event.pointerId);
+  svg.classList.add("dragging");
+});
+svg.addEventListener("pointermove", event => {
+  if (!drag) {
+    showSpellTooltip(event.target.closest('[data-tree-action="spell"]'), event.clientX, event.clientY);
+    return;
+  }
+  if (drag.id !== event.pointerId) return;
+  hideSpellTooltip();
+  treeView.x -= (event.clientX - drag.x) / treeView.zoom;
+  treeView.y -= (event.clientY - drag.y) / treeView.zoom;
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  drawView();
+});
+const releasePan = () => { drag = null; svg.classList.remove("dragging"); };
+svg.addEventListener("pointerup", releasePan);
+svg.addEventListener("lostpointercapture", releasePan);
+svg.addEventListener("pointerleave", hideSpellTooltip);
+svg.addEventListener("focusin", event => {
+  const node = event.target.closest('[data-tree-action="spell"]');
+  if (!node || node.getAttribute("aria-pressed") === "true") return;
+  const box = node.getBoundingClientRect();
+  showSpellTooltip(node, box.right, box.top);
+});
+svg.addEventListener("focusout", hideSpellTooltip);
+svg.addEventListener("click", event => {
+  const node = event.target.closest("[data-tree-action]");
+  if (node) activateTree(node);
+});
+svg.addEventListener("keydown", event => {
+  if (event.key === "Escape") { hideSpellTooltip(); clearSpellInspection(); showDetail(""); return; }
+  const node = event.target.closest("[data-tree-action]");
+  if (node && (event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+    activateTree(node);
+    return;
+  }
+  const directions = { ArrowLeft: [-30, 0], ArrowRight: [30, 0], ArrowUp: [0, -30], ArrowDown: [0, 30] };
+  if (event.key === "+" || event.key === "=") zoomTree(1.2);
+  else if (event.key === "-") zoomTree(1 / 1.2);
+  else if (event.key === "0") fitTree();
+  else if (directions[event.key]) {
+    treeView.x += directions[event.key][0] / treeView.zoom;
+    treeView.y += directions[event.key][1] / treeView.zoom;
+    drawView();
+  } else return;
+  event.preventDefault();
+});
+if (typeof ResizeObserver !== "undefined") {
+  const resize = new ResizeObserver(drawView);
+  resize.observe(svg);
+  resize.observe(byId("setup-dock"));
+  resize.observe(byId("attachment-panel"));
+}
+
+function clearSpellInspection() {
+  if (!inspectedSpell) return;
+  const { branch, id } = inspectedSpell;
+  inspectedSpell = null;
+  render();
+  focusSpell(branch, id);
+}
+
+function resetTreeSelection() {
+  inspectedSpell = null;
+  treeView = null;
+  showDetail("");
+}
+
+function choosePreset(index) {
+  if (!presets[index]) return;
+  selectedPreset = index;
+  resetTreeSelection();
+  render();
+  fitTree();
+}
+
+function updateSkill(key, value) {
+  const { frame, head } = presets[selectedPreset];
+  const overrideKey = skillOverrideKey(frame, head, key);
+  if (value === "") delete profile.override[overrideKey];
+  else profile.override[overrideKey] = Math.max(0, Math.min(998, Math.trunc(Number(value))));
+  saveProfile();
+  render();
+}
+
+for (const key of skillInputs) {
+  byId(key).addEventListener("change", event => updateSkill(key, event.target.value));
+  byId(key + "-cap").addEventListener("click", () => updateSkill(key, ""));
+}
+
+document.querySelector("main").addEventListener("input", event => {
+  if (skillInputs.includes(event.target.id)) return;
+  if (event.target.id === "scanner-weakness") {
+    for (let i = 0; i < 6; i++) byId("resist" + i).value = String(i) === event.target.value ? "-1" : "0";
+  }
+  if (event.target.id === "pupLevel" && event.target.value !== "") {
+    profile.level = Math.max(1, Math.min(75, Math.trunc(Number(event.target.value))));
+    saveProfile();
+  }
+  if (event.target.id === "combo") maneuverOrder = [...combos[Number(event.target.value)]];
+  if (event.target.id === "combo") resetTreeSelection();
+  render();
+});
+byId("pupLevel").addEventListener("change", () => { byId("pupLevel").value = profile.level; });
+for (const part of Object.keys(partChoices)) {
+  const attribute = "data-" + part + "-choice";
+  byId(part + "Picker").addEventListener("click", event => {
+    const button = event.target.closest("button[" + attribute + "]");
+    if (!button) return;
+    const current = presets[selectedPreset];
+    const next = { ...current, [part]: Number(button.getAttribute(attribute)) };
+    const index = presets.findIndex(preset => preset.head === next.head && preset.frame === next.frame);
+    if (index !== selectedPreset) choosePreset(index);
+  });
+}
+function selectAttachment(event, unequip) {
+  const button = event.target.closest("button[data-attachment-id]");
+  if (!button || !castingFrame(presets[selectedPreset].frame)) return;
+  if (event.type === "contextmenu") event.preventDefault();
+  const id = Number(button.dataset.attachmentId);
+  if (!attachmentById.has(id)) return;
+  const ids = attachmentIds();
+  if (ids.includes(id) === !unequip) return;
+  profile.attachments[selectedPreset] = unequip ? ids.filter(item => item !== id) : [...ids, id];
+  saveProfile();
+  render();
+}
+byId("attachment-controls").addEventListener("click", event => selectAttachment(event, event.shiftKey));
+byId("attachment-controls").addEventListener("contextmenu", event => selectAttachment(event, true));
+byId("attachment-controls").addEventListener("pointerover", event => showAttachmentTooltip(event.target.closest("button[data-attachment-id]")));
+byId("attachment-controls").addEventListener("pointerleave", hideAttachmentTooltip);
+byId("attachment-controls").addEventListener("focusin", event => showAttachmentTooltip(event.target.closest("button[data-attachment-id]")));
+byId("attachment-controls").addEventListener("focusout", hideAttachmentTooltip);
+
+function changeManeuver(event, add) {
+  const target = event.target.closest("button[data-element]");
+  if (!target) return;
+  event.preventDefault();
+  const index = Number(target.dataset.element);
+  if (add) {
+    if (maneuverOrder.length === 3) maneuverOrder.shift();
+    maneuverOrder.push(index);
+  } else {
+    const position = maneuverOrder.lastIndexOf(index);
+    if (position === -1) return;
+    maneuverOrder.splice(position, 1);
+  }
+  const selected = [...maneuverOrder].sort((a, b) => a - b);
+  byId("combo").value = combos.findIndex(combo => combo.length === selected.length &&
+    combo.every((element, position) => element === selected[position]));
+  showDetail("");
+  render();
+}
+
+byId("maneuverControls").addEventListener("click", event => changeManeuver(event, !event.shiftKey));
+byId("maneuverControls").addEventListener("contextmenu", event => changeManeuver(event, false));
+byId("maneuverControls").addEventListener("keydown", event => {
+  if (event.key === "Delete" || event.key === "Backspace") changeManeuver(event, false);
+});
+byId("matrix").addEventListener("click", event => {
+  const target = event.target.closest("button[data-preset]");
+  if (!target) return;
+  choosePreset(Number(target.dataset.preset));
+  byId("matrix").querySelector("button[aria-pressed=true]")?.focus();
+});
+byId("compare").addEventListener("toggle", () => {
+  if (byId("compare").open) renderComparison(readState());
+});
+byId("comparison").addEventListener("click", event => {
+  const target = event.target.closest("button[data-combo]");
+  if (!target) return;
+  byId("combo").value = target.dataset.combo;
+  maneuverOrder = [...combos[Number(target.dataset.combo)]];
+  resetTreeSelection();
+  render();
+  byId("comparison").querySelector("button[aria-pressed=true]").focus();
+});
+render();
+</script>
+</body>
+</html>
