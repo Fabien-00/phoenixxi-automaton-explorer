@@ -158,7 +158,7 @@
         <label>Automaton HP % <input id="petHP" type="number" min="0" max="100" value="92"></label>
         <label>Automaton MP % <input id="petMP" type="number" min="0" max="100" value="64"></label>
         <label>Automaton MP points <input id="mpPoints" type="number" min="0" value="175"></label>
-        <label>Owner HP % <input id="ownerHP" type="number" min="0" max="100" placeholder="Unknown"></label>
+        <label>Your HP % <input id="ownerHP" type="number" min="0" max="100" placeholder="Unknown"></label>
         <label>Enemy HP % <input id="enemyPercent" type="number" min="0" max="100" value="100"></label>
         <label>Enemy HP points <input id="enemyHP" type="number" min="0" value="1200"></label>
         <label>Selected cure target's missing HP <input id="missing" type="number" min="0" placeholder="Unknown"></label>
@@ -378,6 +378,10 @@ function healThreshold(state) {
   return state.attachment?.threshold || (state.healOverride > 0 ? state.healOverride : [30,40,50,75][state.m[6]]);
 }
 
+function partyCuresEnabled(state) {
+  return state.head === 4 && state.m[6] > 0;
+}
+
 function branchSeconds(state, branch) {
   const seconds = cooldowns[state.head][branch];
   if (branch === "global") return seconds + (state.attachment?.globalDelay || 0);
@@ -390,10 +394,12 @@ function withAttachments(state, ids) {
   return { ...state, attachment, scanner: !!attachment.scan };
 }
 
-function attachmentLabel(values, maneuvers) {
+function attachmentLabel(values, state) {
+  const maneuvers = state.m;
   const parts = [];
   if (values.scan) parts.push("Uses target resistance ranks");
-  if (values.threshold) parts.push("Owner cure at ≤" + values.threshold + "% HP");
+  if (values.threshold) parts.push((partyCuresEnabled(state) ? "You and eligible party members: ≤" : "Your cure threshold: ≤") +
+    values.threshold + "% HP");
   if (values.cureDelay) parts.push("Cure timer −" + values.cureDelay + "s");
   if (values.globalDelay) parts.push("Global magic timer " + (values.globalDelay < 0 ? "−" : "+") + Math.abs(values.globalDelay) + "s");
   if (values.mab) parts.push("Magic attack +" + values.mab);
@@ -562,7 +568,7 @@ function currentPool(state) {
       notes.push(effect + " target check");
     } else if (kind === "heal") {
       order = 6 - id;
-      const partyPossible = state.head === 4 && state.m[6] > 0;
+      const partyPossible = partyCuresEnabled(state);
       if (state.ownerHP != null && state.ownerHP > healThreshold(state) && state.petHP > 50 && !partyPossible) {
         blocked.push("Owner and automaton are above their cure thresholds");
       }
@@ -651,6 +657,7 @@ function render() {
   const rows = castingFrame(state.frame) ? currentPool(state).filter(row => row.skill <= state.skill) : [];
   const choice = magicChoice(rows, branches);
   const scannerChoices = scannerAlternatives(state, rows, choice);
+  const cureFallback = stormwakerCureFallback(state, rows, branches, choice);
   const eligible = rows.filter(row => !row.blocked.length).length;
   const search = byId("search").value.trim().toLowerCase();
   renderSkills(state);
@@ -669,12 +676,12 @@ function render() {
     Object.keys(cooldowns[state.head]).map(key => (categories[key] || "Global") + " " + branchSeconds(state, key) + "s").join(" · ") :
     "Only Harlequin and Stormwaker frames initialize spellcasting timers.";
   byId("healing").textContent = castingFrame(state.frame) && cooldowns[state.head].heal ?
-    "Owner HP threshold " + healThreshold(state) +
-    "%. Automaton self-heal threshold 50%." : "";
+    (partyCuresEnabled(state) ? "You and eligible party members" : "You") + " ≤" + healThreshold(state) +
+    "% HP. Automaton self-heal stays at ≤50%." : "";
   byId("liveSummary").textContent = eligible + " eligible at the modeled gates · " + (rows.length - eligible) + " blocked for this setup";
   byId("pool").innerHTML = rows.filter(row => row.name.toLowerCase().includes(search) &&
       (byId("showBlocked").checked || !row.blocked.length))
-    .map(row => ({ row, percent: magicPercent(row, true, choice, scannerChoices) }))
+    .map(row => ({ row, percent: magicPercent(row, true, choice, scannerChoices, cureFallback) }))
     .sort((a, b) => percentageRank(a.percent) - percentageRank(b.percent)).map(({row, percent}) => {
     const blocked = row.blocked.length > 0;
     const detail = [...row.blocked, ...row.notes].join(" · ") || "Default candidate";
@@ -875,9 +882,20 @@ function scannerAlternatives(state, rows, choice) {
 const scannerPercent = "100% if weakest";
 const bioPercent = "100% if Bio active";
 
-function magicPercent(spell, applies, choice, scannerChoices) {
+function stormwakerCureFallback(state, rows, branches, choice) {
+  if (state.head !== 3 || state.ownerHP != null || state.petHP <= 50 || choice.key !== "heal") return null;
+  const fallback = magicChoice(rows, branches.filter(branch => branch.key !== "heal"));
+  return { ...fallback, scanner: scannerAlternatives(state, rows, fallback) };
+}
+
+function magicPercent(spell, applies, choice, scannerChoices, cureFallback = null) {
   const key = spell.kind === "siphon" ? "enfeeble" : spell.kind;
-  if (!applies || spell.blocked.length || choice.key !== key) return "0%";
+  if (!applies || spell.blocked.length) return "0%";
+  if (cureFallback) {
+    if (choice.key === key && choice.winner === spell.id) return "0–100%";
+    if (cureFallback.key === key && (cureFallback.winner === spell.id || cureFallback.scanner.has(spell.id))) return "0–100%";
+  }
+  if (choice.key !== key) return "0%";
   if (scannerChoices.has(spell.id)) return scannerPercent;
   if (choice.winner === null) return "0–100%";
   return choice.winner === spell.id ? "100%" : "0%";
@@ -926,6 +944,7 @@ const xml = value => String(value).replace(/[&<>"']/g, letter =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[letter]);
 
 function layoutTree(state, rows, branches, choice, scannerChoices, inspection = null, followUp = bioFollowUp(state, branches, choice)) {
+  const cureFallback = stormwakerCureFallback(state, rows, branches, choice);
   const links = [], mutedLinks = [], nodes = [];
   const path = (d, tone, label, x, y, arrow = true, accent = null) => {
     const color = accent === null ? edgeColor[tone] : accent === "center" ? edgeColor.center : colors[accent];
@@ -1035,9 +1054,14 @@ function layoutTree(state, rows, branches, choice, scannerChoices, inspection = 
     const count = localChoice.count;
     const scan = applies && key === "elemental" ?
       elementalChoiceReason(state, spellRows, spellRows.find(row => row.id === localChoice.winner)) : null;
-    const branchDetail = applies && key === "heal" && state.attachment?.threshold ? "Owner ≤" + healThreshold(state) + "%" :
+    const stormwakerHeal = applies && key === "heal" && state.head === 3;
+    const partyHeal = applies && key === "heal" && partyCuresEnabled(state);
+    const branchDetail = stormwakerHeal ? "You ≤" + healThreshold(state) + "% or puppet ≤50%" :
+      partyHeal ? "Anyone ≤" + healThreshold(state) + "% · Self ≤50%" :
+      applies && key === "heal" && state.attachment?.threshold ? "You ≤" + healThreshold(state) + "%" :
       applies ? count + " eligible now" : "Bypassed";
-    const caption = fallback ? "Fallback · " + count + " eligible" : scan?.short || branchDetail;
+    const caption = fallback ? (cureFallback?.key === key ? "If no cure starts" : "Fallback · " + count + " eligible") :
+      scan?.short || branchDetail;
     node(attemptX, y, 239, categories[key], caption, branchTone, null, null, branchAccent);
     if (showDarkRules) {
       const dark = state.m[7] > 0;
@@ -1053,7 +1077,7 @@ function layoutTree(state, rows, branches, choice, scannerChoices, inspection = 
       const afterBio = applies && followUp?.key === key && followUp.id === spell.id;
       if (afterBio) followUpY = leafY + 16;
       if (followUp && nextBranch && choice.winner === spell.id) bioY = leafY + 16;
-      const percent = afterBio ? bioPercent : magicPercent(spell, applies, choice, scannerChoices);
+      const percent = afterBio ? bioPercent : magicPercent(spell, applies, choice, scannerChoices, cureFallback);
       const leafTone = !applies ? "muted" : spell.blocked.length ? "blocked" :
         nextBranch && choice.winner === spell.id ? "selected" : "muted";
       const accent = !applies || spell.blocked.length ? null : spellElement(spell);
@@ -1191,6 +1215,13 @@ function spellRules(spell, state) {
     return rules.join(" ") || "This spell is available through the normal enfeeble branch.";
   }
   if (spell.kind === "heal") {
+    if (partyCuresEnabled(state)) {
+      return "You or an eligible party member at ≤" + healThreshold(state) +
+        "% HP. Party is checked after you and the automaton. The automaton’s own threshold is 50%.";
+    }
+    if (state.head === 3) {
+      return "Your HP must be ≤" + healThreshold(state) + "% or the automaton’s HP ≤50%. Stormwaker only cures you or itself.";
+    }
     const gauge = state.attachment?.threshold ? "Damage Gauge is active for earlier cures." :
       "Enable Damage Gauge to start curing at higher HP.";
     return state.head === 4 ? gauge + " Add Light to include party members." : gauge;
@@ -1246,7 +1277,7 @@ function describeAttachment(id, state) {
   if (headings.length) lines.push("Affects " + headings.join(", ") + ".");
   if (id === 2353) lines.push(boosted.length ? "Boosts " + boosted.map(entry => entry[1]).join(", ") + "." :
     "Boosts supported attachments when equipped together.");
-  const effect = attachmentLabel(values, state.m);
+  const effect = attachmentLabel(values, state);
   if (effect) lines.push(effect);
   if (id === 2244 && !values.scan) lines.push("Ice activates resistance-based spell selection.");
   if (id === 2244 || id === 2264) {
